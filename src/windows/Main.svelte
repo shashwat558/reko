@@ -1,0 +1,559 @@
+<script lang="ts">
+  import { onMount, tick } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+  import { api, type ScriptMeta } from "../lib/api";
+  import { spokenWordCount, formatDuration } from "../lib/script";
+  import { settings, loadSettings } from "../lib/settings.svelte";
+  import Icon from "../lib/Icon.svelte";
+  import Inspector from "./main/Inspector.svelte";
+  import HotkeysDialog from "./main/HotkeysDialog.svelte";
+
+  const win = getCurrentWindow();
+
+  let scripts = $state<ScriptMeta[]>([]);
+  let selected = $state<string | null>(null);
+  let title = $state("");
+  let body = $state("");
+  let query = $state("");
+  let saving = $state<"idle" | "pending" | "saved" | "error">("idle");
+  let confirmDelete = $state(false);
+  let showHotkeys = $state(false);
+  let prompterOpen = $state(false);
+  let toast = $state("");
+  let titleInput: HTMLInputElement | undefined = $state();
+  let editor: HTMLTextAreaElement | undefined = $state();
+
+  const filtered = $derived(
+    query.trim()
+      ? scripts.filter((s) => (s.title + " " + s.preview).toLowerCase().includes(query.trim().toLowerCase()))
+      : scripts,
+  );
+  const words = $derived(spokenWordCount(body));
+  const readTime = $derived((words / Math.max(40, settings.wpm)) * 60);
+
+  function say(msg: string) {
+    toast = msg;
+    setTimeout(() => toast === msg && (toast = ""), 3200);
+  }
+
+  async function refresh() {
+    scripts = await api.listScripts();
+  }
+
+  async function select(id: string) {
+    await flush();
+    const s = await api.getScript(id);
+    if (!s) return;
+    selected = s.id;
+    title = s.title;
+    body = s.body;
+    saving = "idle";
+    confirmDelete = false;
+  }
+
+  // ---- autosave -------------------------------------------------------------
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingSave: (() => Promise<void>) | null = null;
+
+  function edited() {
+    if (!selected) return;
+    const id = selected;
+    const t = title;
+    const b = body;
+    saving = "pending";
+    pendingSave = async () => {
+      try {
+        const updated = await api.updateScript(id, t.trim() || "Untitled script", b);
+        const i = scripts.findIndex((s) => s.id === id);
+        if (i >= 0) {
+          const meta = {
+            ...scripts[i],
+            title: t.trim() || "Untitled script",
+            preview: b.replace(/^#.*$/gm, "").replace(/\s+/g, " ").trim().slice(0, 120),
+            words: spokenWordCount(b),
+            updated,
+          };
+          scripts = [meta, ...scripts.filter((s) => s.id !== id)];
+        }
+        if (selected === id) saving = "saved";
+      } catch (e) {
+        saving = "error";
+        say(`Couldn't save: ${e}`);
+      }
+    };
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flush, 400);
+  }
+
+  async function flush() {
+    clearTimeout(saveTimer);
+    const job = pendingSave;
+    pendingSave = null;
+    if (job) await job();
+  }
+
+  // ---- actions ----------------------------------------------------------------
+
+  async function newScript(t = "Untitled script", b = "") {
+    await flush();
+    const s = await api.createScript(t, b);
+    await refresh();
+    await select(s.id);
+    await tick();
+    if (!b) {
+      titleInput?.focus();
+      titleInput?.select();
+    }
+  }
+
+  async function remove() {
+    if (!selected) return;
+    if (!confirmDelete) {
+      confirmDelete = true;
+      setTimeout(() => (confirmDelete = false), 3000);
+      return;
+    }
+    const id = selected;
+    clearTimeout(saveTimer);
+    pendingSave = null;
+    await api.deleteScript(id);
+    await refresh();
+    selected = null;
+    if (scripts.length) await select(scripts[0].id);
+    else {
+      title = "";
+      body = "";
+    }
+  }
+
+  async function importFile() {
+    const path = await openDialog({
+      multiple: false,
+      filters: [{ name: "Text", extensions: ["txt", "md", "markdown", "text"] }],
+    });
+    if (!path || Array.isArray(path)) return;
+    try {
+      const text = await api.readTextFile(path);
+      const name = path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, "");
+      await newScript(name, text);
+      say(`Imported ${name}`);
+    } catch (e) {
+      say(`Couldn't import: ${e}`);
+    }
+  }
+
+  async function exportFile() {
+    if (!selected) return;
+    await flush();
+    const safe = (title.trim() || "script").replace(/[\\/:*?"<>|]+/g, "-");
+    const path = await saveDialog({ defaultPath: `${safe}.md`, filters: [{ name: "Markdown", extensions: ["md", "txt"] }] });
+    if (!path) return;
+    try {
+      await api.writeTextFile(path, body);
+      say("Exported");
+    } catch (e) {
+      say(`Couldn't export: ${e}`);
+    }
+  }
+
+  async function start() {
+    if (!selected) return;
+    await flush();
+    await api.openPrompter(selected);
+    prompterOpen = true;
+  }
+
+  function onKey(e: KeyboardEvent) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === "Enter") {
+      e.preventDefault();
+      start();
+    } else if (mod && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      newScript();
+    } else if (mod && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      flush();
+    }
+  }
+
+  function when(ms: number) {
+    const d = (Date.now() - ms) / 1000;
+    if (d < 60) return "Just now";
+    if (d < 3600) return `${Math.floor(d / 60)} min ago`;
+    if (d < 86400) return `${Math.floor(d / 3600)} h ago`;
+    return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  onMount(() => {
+    loadSettings();
+    (async () => {
+      await refresh();
+      const cur = await api.currentScript();
+      if (cur && scripts.some((s) => s.id === cur)) await select(cur);
+      else if (scripts.length) await select(scripts[0].id);
+      prompterOpen = await api.prompterOpen();
+    })();
+    const un = listen("reko:prompter-closed", () => (prompterOpen = false));
+    const onBlur = () => flush();
+    window.addEventListener("blur", onBlur);
+    return () => {
+      un.then((f) => f());
+      window.removeEventListener("blur", onBlur);
+    };
+  });
+</script>
+
+<svelte:window onkeydown={onKey} />
+
+<div class="app">
+  <header class="titlebar" role="toolbar" tabindex="-1" data-tauri-drag-region ondblclick={() => win.toggleMaximize()}>
+    <div class="brand" data-tauri-drag-region>
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="10" height="2" rx="1" fill="currentColor" opacity=".35"/><rect x="6" y="11" width="13" height="2" rx="1" fill="currentColor"/><rect x="6" y="16" width="9" height="2" rx="1" fill="currentColor" opacity=".35"/><path d="M2.5 10l2.5 2-2.5 2z" fill="#f5a524"/></svg>
+      Reko
+    </div>
+    <div class="win-btns">
+      <button class="btn ghost icon" title="Shortcuts" onclick={() => (showHotkeys = true)}><Icon name="keyboard" /></button>
+      <span class="sep"></span>
+      <button class="btn ghost icon" title="Minimize" onclick={() => win.minimize()}><Icon name="minimize" size={14} /></button>
+      <button class="btn ghost icon" title="Maximize" onclick={() => win.toggleMaximize()}><Icon name="maximize" size={12} /></button>
+      <button class="btn ghost icon close" title="Close to tray" onclick={() => win.close()}><Icon name="close" size={14} /></button>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="side-top">
+        <label class="search">
+          <Icon name="search" size={14} />
+          <input placeholder="Search scripts" bind:value={query} />
+        </label>
+        <button class="btn icon" title="New script (Ctrl+N)" onclick={() => newScript()}><Icon name="plus" size={15} /></button>
+      </div>
+      <div class="list">
+        {#each filtered as s (s.id)}
+          <button class="item" class:active={s.id === selected} onclick={() => select(s.id)}>
+            <div class="item-title">{s.title || "Untitled script"}</div>
+            <div class="item-preview">{s.preview || "Empty"}</div>
+            <div class="item-meta tnum">{s.words} words · {when(s.updated)}</div>
+          </button>
+        {:else}
+          <div class="list-empty">{query ? "No matches" : "No scripts yet"}</div>
+        {/each}
+      </div>
+      <div class="side-bottom">
+        <button class="btn ghost" onclick={importFile}><Icon name="upload" size={14} /> Import</button>
+      </div>
+    </aside>
+
+    <main class="editor">
+      {#if selected}
+        <div class="editor-bar">
+          <span class="stat tnum">{words} words</span>
+          <span class="stat tnum">≈ {formatDuration(readTime)} at {settings.wpm} wpm</span>
+          <span class="save-state">
+            {#if saving === "pending"}Saving…{:else if saving === "saved"}Saved{:else if saving === "error"}Not saved{/if}
+          </span>
+          <span class="grow"></span>
+          <button class="btn ghost icon" title="Export" onclick={exportFile}><Icon name="download" size={15} /></button>
+          <button class="btn ghost" class:danger={confirmDelete} onclick={remove}>
+            <Icon name="trash" size={14} />{confirmDelete ? "Click again to delete" : ""}
+          </button>
+        </div>
+        <div class="editor-scroll">
+          <div class="page">
+            <input
+              class="title"
+              bind:this={titleInput}
+              bind:value={title}
+              oninput={edited}
+              placeholder="Untitled script"
+              spellcheck="false"
+            />
+            <textarea
+              bind:this={editor}
+              bind:value={body}
+              oninput={edited}
+              placeholder="Write or paste your script…"
+              spellcheck="true"
+            ></textarea>
+          </div>
+        </div>
+        <div class="hints">
+          <code># Section</code><code>**bold**</code><code>[note]</code><code>[pause]</code><code>---</code>
+          <span class="grow"></span>
+          <span class="subtle">Ctrl+Enter to start</span>
+        </div>
+      {:else}
+        <div class="blank">
+          <p>No script selected</p>
+          <button class="btn" onclick={() => newScript()}><Icon name="plus" size={14} /> New script</button>
+        </div>
+      {/if}
+    </main>
+
+    <Inspector canStart={!!selected} {prompterOpen} onStart={start} />
+  </div>
+
+  {#if toast}
+    <div class="toast">{toast}</div>
+  {/if}
+  {#if showHotkeys}
+    <HotkeysDialog onClose={() => (showHotkeys = false)} />
+  {/if}
+</div>
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: var(--bg);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  :global(html[data-window="main"]:fullscreen) .app {
+    border-radius: 0;
+  }
+
+  .titlebar {
+    display: flex;
+    align-items: center;
+    height: 40px;
+    padding: 0 6px 0 14px;
+    flex: none;
+    border-bottom: 1px solid var(--line);
+    background: var(--sidebar);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    flex: 1;
+    align-self: stretch;
+  }
+  .brand svg {
+    pointer-events: none;
+  }
+  .win-btns {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .sep {
+    width: 1px;
+    height: 16px;
+    background: var(--line-strong);
+    margin: 0 6px;
+  }
+  .close:hover {
+    background: var(--rec) !important;
+    color: #fff !important;
+  }
+
+  .body {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  .sidebar {
+    width: 230px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    background: var(--sidebar);
+    border-right: 1px solid var(--line);
+  }
+  .side-top {
+    display: flex;
+    gap: 6px;
+    padding: 10px;
+  }
+  .search {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: var(--r-s);
+    background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink-3);
+  }
+  .search input {
+    flex: 1;
+    border: 0;
+    background: none;
+    color: var(--ink);
+  }
+  .list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 6px 6px;
+  }
+  .item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 9px 10px;
+    border-radius: var(--r);
+    margin-bottom: 1px;
+  }
+  .item:hover {
+    background: var(--hover);
+  }
+  .item.active {
+    background: var(--active);
+  }
+  .item-title {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .item-preview {
+    color: var(--ink-2);
+    font-size: 12px;
+    margin-top: 2px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .item-meta {
+    color: var(--ink-3);
+    font-size: 11.5px;
+    margin-top: 4px;
+  }
+  .list-empty {
+    padding: 24px 10px;
+    text-align: center;
+    color: var(--ink-3);
+  }
+  .side-bottom {
+    padding: 8px 10px;
+    border-top: 1px solid var(--line);
+  }
+
+  .editor {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .editor-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 44px;
+    padding: 0 10px 0 20px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+  .stat {
+    white-space: nowrap;
+    color: var(--ink-2);
+    font-size: 12px;
+  }
+  .save-state {
+    white-space: nowrap;
+    color: var(--ink-3);
+    font-size: 12px;
+  }
+  .grow {
+    flex: 1;
+  }
+  .danger {
+    color: var(--rec) !important;
+  }
+  .editor-scroll {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .page {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 24px 28px 0;
+    width: 100%;
+  }
+  .title {
+    border: 0;
+    background: none;
+    font-size: 24px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    padding: 0;
+    margin-bottom: 14px;
+  }
+  .title::placeholder,
+  textarea::placeholder {
+    color: var(--ink-3);
+  }
+  textarea {
+    flex: 1;
+    min-height: 0;
+    padding-bottom: 32px !important;
+    border: 0;
+    background: none;
+    resize: none;
+    padding: 0;
+    font-size: 15.5px;
+    line-height: 1.75;
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+  }
+  .hints {
+    white-space: nowrap;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 20px;
+    border-top: 1px solid var(--line);
+    font-size: 11.5px;
+    flex: none;
+  }
+  .hints code {
+    flex: none;
+    font-family: ui-monospace, "Ubuntu Mono", monospace;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--active);
+    color: var(--ink-2);
+  }
+  .blank {
+    flex: 1;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 10px;
+    color: var(--ink-3);
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    padding: 8px 14px;
+    border-radius: var(--r);
+    background: var(--inverse-bg);
+    color: var(--inverse-ink);
+    font-weight: 500;
+    animation: enter 0.18s var(--ease);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+  }
+</style>

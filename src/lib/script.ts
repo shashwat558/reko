@@ -1,0 +1,117 @@
+// Turns a script's plain text into blocks the prompter can render.
+//
+//   # Heading        section marker (not spoken)
+//   **bold**         emphasis
+//   [anything]       note to self: shown dimmed, never spoken
+//   [pause]          on its own line: constant scrolling stops here
+//   ---              divider
+
+export type Inline =
+  | { kind: "word"; text: string; bold: boolean; index: number }
+  | { kind: "space" }
+  | { kind: "break" }
+  | { kind: "note"; text: string };
+
+export type Block =
+  | { kind: "heading"; text: string }
+  | { kind: "divider" }
+  | { kind: "pause" }
+  | { kind: "para"; inlines: Inline[] };
+
+export interface Parsed {
+  blocks: Block[];
+  /** Spoken words, in order. Index matches Inline.word.index. */
+  words: string[];
+}
+
+const PAUSE = /^\[\s*pause\s*\]$/i;
+
+export function parse(body: string): Parsed {
+  const blocks: Block[] = [];
+  const words: string[] = [];
+  let para: string[] = [];
+
+  const flush = () => {
+    if (para.length) {
+      blocks.push({ kind: "para", inlines: inlines(para.join("\n"), words) });
+      para = [];
+    }
+  };
+
+  for (const raw of body.replace(/\r\n/g, "\n").split("\n")) {
+    const line = raw.trim();
+    if (!line) {
+      flush();
+    } else if (/^#{1,6}\s+/.test(line)) {
+      flush();
+      blocks.push({ kind: "heading", text: line.replace(/^#{1,6}\s+/, "") });
+    } else if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
+      flush();
+      blocks.push({ kind: "divider" });
+    } else if (PAUSE.test(line)) {
+      flush();
+      blocks.push({ kind: "pause" });
+    } else {
+      para.push(line);
+    }
+  }
+  flush();
+  return { blocks, words };
+}
+
+function inlines(text: string, words: string[]): Inline[] {
+  const out: Inline[] = [];
+  let bold = false;
+  let i = 0;
+  let buf = "";
+
+  const pushText = (s: string) => {
+    const parts = s.split(/(\s+)/);
+    for (const p of parts) {
+      if (!p) continue;
+      if (/^\s+$/.test(p)) {
+        if (p.includes("\n")) out.push({ kind: "break" });
+        else if (out.length && out[out.length - 1].kind !== "space") out.push({ kind: "space" });
+      } else {
+        out.push({ kind: "word", text: p, bold, index: words.length });
+        words.push(p);
+      }
+    }
+  };
+
+  while (i < text.length) {
+    if (text.startsWith("**", i)) {
+      pushText(buf);
+      buf = "";
+      bold = !bold;
+      i += 2;
+    } else if (text[i] === "[") {
+      const end = text.indexOf("]", i + 1);
+      if (end === -1) {
+        buf += text[i++];
+        continue;
+      }
+      pushText(buf);
+      buf = "";
+      out.push({ kind: "note", text: text.slice(i + 1, end) });
+      i = end + 1;
+    } else {
+      buf += text[i++];
+    }
+  }
+  pushText(buf);
+  return out;
+}
+
+/** Words a reader will actually say: notes, headings and markers are left out. */
+export function spokenWordCount(body: string): number {
+  return parse(body).words.length;
+}
+
+export function formatDuration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const m = Math.floor(s / 60);
+  const h = Math.floor(m / 60);
+  if (h) return `${h}:${String(m % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  return `${m}:${String(s % 60).padStart(2, "0")}`;
+}

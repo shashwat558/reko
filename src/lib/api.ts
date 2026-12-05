@@ -1,0 +1,61 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface ScriptMeta {
+  id: string;
+  title: string;
+  preview: string;
+  words: number;
+  updated: number;
+}
+
+export interface Script {
+  id: string;
+  title: string;
+  body: string;
+  created: number;
+  updated: number;
+}
+
+export interface MonitorInfo {
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  primary: boolean;
+}
+
+export interface HotkeyInfo {
+  mode: "gnome" | "native";
+  installed: boolean;
+  bindings: Record<string, string>;
+  labels: Record<string, string>;
+  errors: string[];
+}
+
+export const api = {
+  listScripts: () => invoke<ScriptMeta[]>("list_scripts"),
+  getScript: (id: string) => invoke<Script | null>("get_script", { id }),
+  createScript: (title: string, body: string) => invoke<Script>("create_script", { title, body }),
+  updateScript: (id: string, title: string, body: string) => invoke<number>("update_script", { id, title, body }),
+  deleteScript: (id: string) => invoke<void>("delete_script", { id }),
+  getSetting: (key: string) => invoke<string | null>("get_setting", { key }),
+  setSetting: (key: string, value: string) => invoke<void>("set_setting", { key, value }),
+  openPrompter: (id: string) => invoke<void>("open_prompter", { id }),
+  currentScript: () => invoke<string | null>("current_script"),
+  prompterOpen: () => invoke<boolean>("prompter_open"),
+  runAction: (action: string) => invoke<void>("run_action", { action }),
+  setLocked: (locked: boolean) => invoke<void>("set_locked", { locked }),
+  isLocked: () => invoke<boolean>("is_locked"),
+  listMonitors: () => invoke<MonitorInfo[]>("list_monitors"),
+  prompterToMonitor: (index: number, fullscreen: boolean) => invoke<void>("prompter_to_monitor", { index, fullscreen }),
+  snapToCamera: () => invoke<void>("snap_to_camera"),
+  hotkeyInfo: () => invoke<HotkeyInfo>("hotkey_info"),
+  setHotkeys: (bindings: Record<string, string>) => invoke<HotkeyInfo>("set_hotkeys", { bindings }),
+  installGnomeHotkeys: () => invoke<HotkeyInfo>("install_gnome_hotkeys"),
+  removeGnomeHotkeys: () => invoke<HotkeyInfo>("remove_gnome_hotkeys"),
+  readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
+  writeTextFile: (path: string, contents: string) => invoke<void>("write_text_file", { path, contents }),
+  platformInfo: () => invoke<{ os: string; gnomeWayland: boolean }>("platform_info"),
+};

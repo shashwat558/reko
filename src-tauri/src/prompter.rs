@@ -1,0 +1,226 @@
+//! The floating prompter window.
+
+use crate::state::{AppState, Geometry};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+pub const LABEL: &str = "prompter";
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorInfo {
+    pub index: usize,
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub primary: bool,
+}
+
+pub fn monitors(app: &AppHandle) -> Vec<MonitorInfo> {
+    let primary = app.primary_monitor().ok().flatten().and_then(|m| m.name().cloned());
+    app.available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let s = m.scale_factor();
+            let pos = m.position().to_logical::<f64>(s);
+            let size = m.size().to_logical::<f64>(s);
+            let name = m.name().cloned().unwrap_or_else(|| format!("Display {}", i + 1));
+            MonitorInfo {
+                index: i,
+                primary: primary.as_deref() == Some(name.as_str()),
+                name,
+                x: pos.x,
+                y: pos.y,
+                width: size.width,
+                height: size.height,
+            }
+        })
+        .collect()
+}
+
+fn primary_area(app: &AppHandle) -> (f64, f64, f64, f64) {
+    let all = monitors(app);
+    all.iter()
+        .find(|m| m.primary)
+        .or(all.first())
+        .map(|m| (m.x, m.y, m.width, m.height))
+        .unwrap_or((0.0, 0.0, 1920.0, 1080.0))
+}
+
+/// Default spot: top centre, just under the usual webcam position.
+fn default_geometry(app: &AppHandle) -> Geometry {
+    let (x, y, w, _h) = primary_area(app);
+    let pw = 760f64.min(w - 40.0);
+    let ph = 260.0;
+    Geometry { x: x + (w - pw) / 2.0, y: y + 8.0, w: pw, h: ph }
+}
+
+fn saved_geometry(app: &AppHandle) -> Option<Geometry> {
+    let state = app.state::<AppState>();
+    let g: Geometry = serde_json::from_str(&state.store.get_kv("prompter_geometry").ok()??).ok()?;
+    // Ignore a saved spot that is no longer on any connected display.
+    let visible = monitors(app).iter().any(|m| {
+        g.x + g.w / 2.0 >= m.x && g.x + g.w / 2.0 < m.x + m.width && g.y + 20.0 >= m.y && g.y < m.y + m.height
+    });
+    (visible && g.w >= 200.0 && g.h >= 80.0).then_some(g)
+}
+
+pub fn save_geometry(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let g = *state.geometry.lock();
+    if let Some(g) = g {
+        if let Ok(json) = serde_json::to_string(&g) {
+            let _ = state.store.set_kv("prompter_geometry", &json);
+        }
+    }
+}
+
+fn track_geometry(win: &WebviewWindow) {
+    let app = win.app_handle().clone();
+    let w = win.clone();
+    win.on_window_event(move |ev| match ev {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            if w.is_fullscreen().unwrap_or(false) {
+                return;
+            }
+            if let (Ok(pos), Ok(size), Ok(scale)) = (w.outer_position(), w.inner_size(), w.scale_factor()) {
+                let p = pos.to_logical::<f64>(scale);
+                let s = size.to_logical::<f64>(scale);
+                *app.state::<AppState>().geometry.lock() = Some(Geometry { x: p.x, y: p.y, w: s.width, h: s.height });
+            }
+        }
+        WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => {
+            save_geometry(&app);
+            *app.state::<AppState>().locked.lock() = false;
+            let _ = app.emit("reko:prompter-closed", ());
+        }
+        _ => {}
+    });
+}
+
+fn place(win: &WebviewWindow, g: Geometry) {
+    let _ = win.set_size(LogicalSize::new(g.w, g.h));
+    let _ = win.set_position(LogicalPosition::new(g.x, g.y));
+    let _ = win.set_always_on_top(true);
+}
+
+pub fn window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(LABEL)
+}
+
+pub fn open(app: &AppHandle, script_id: String) -> tauri::Result<()> {
+    *app.state::<AppState>().current.lock() = Some(script_id.clone());
+    if let Some(win) = window(app) {
+        app.emit_to(LABEL, "reko:load", script_id)?;
+        win.show()?;
+        win.set_always_on_top(true)?;
+        win.set_focus()?;
+        return Ok(());
+    }
+    let g = saved_geometry(app).unwrap_or_else(|| default_geometry(app));
+    log::debug!("prompter geometry {g:?}; monitors {:?}", monitors(app).iter().map(|m| (m.x, m.y, m.width, m.height, m.primary)).collect::<Vec<_>>());
+    let win = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#/prompter".into()))
+        .title("Reko Prompter")
+        .inner_size(g.w, g.h)
+        .min_inner_size(240.0, 90.0)
+        .position(g.x, g.y)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .build()?;
+    *app.state::<AppState>().geometry.lock() = Some(g);
+    place(&win, g);
+    track_geometry(&win);
+    // Mutter ignores the size and position asked for at creation time under
+    // XWayland; apply them again once the window is mapped.
+    let w2 = win.clone();
+    std::thread::spawn(move || {
+        for delay in [80, 250] {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            place(&w2, g);
+        }
+    });
+    Ok(())
+}
+
+pub fn close(app: &AppHandle) {
+    if let Some(win) = window(app) {
+        save_geometry(app);
+        let _ = win.close();
+    }
+}
+
+pub fn toggle_visibility(app: &AppHandle) {
+    let Some(win) = window(app) else {
+        // Nothing open yet: open the most recent script.
+        let recent = app.state::<AppState>().store.list().ok().and_then(|l| l.into_iter().next());
+        let id = app.state::<AppState>().current.lock().clone().or(recent.map(|m| m.id));
+        if let Some(id) = id {
+            let _ = open(app, id);
+        }
+        return;
+    };
+    if win.is_visible().unwrap_or(true) {
+        let _ = app.emit_to(LABEL, "reko:action", "pause");
+        let _ = win.hide();
+    } else {
+        let _ = win.show();
+        let _ = win.set_always_on_top(true);
+    }
+}
+
+pub fn set_locked(app: &AppHandle, locked: bool) -> tauri::Result<()> {
+    let Some(win) = window(app) else { return Ok(()) };
+    win.set_ignore_cursor_events(locked)?;
+    *app.state::<AppState>().locked.lock() = locked;
+    app.emit("reko:locked", locked)?;
+    Ok(())
+}
+
+pub fn toggle_locked(app: &AppHandle) {
+    let locked = *app.state::<AppState>().locked.lock();
+    let _ = set_locked(app, !locked);
+}
+
+/// Move the prompter to a display, optionally filling it (for glass rigs and
+/// second screens).
+pub fn to_monitor(app: &AppHandle, index: usize, fullscreen: bool) -> tauri::Result<()> {
+    let Some(win) = window(app) else { return Ok(()) };
+    let Some(m) = monitors(app).into_iter().find(|m| m.index == index) else { return Ok(()) };
+    if win.is_fullscreen().unwrap_or(false) {
+        win.set_fullscreen(false)?;
+    }
+    if fullscreen {
+        win.set_position(LogicalPosition::new(m.x + 10.0, m.y + 10.0))?;
+        win.set_fullscreen(true)?;
+    } else {
+        let w = 760f64.min(m.width - 40.0);
+        win.set_size(LogicalSize::new(w, 260.0))?;
+        win.set_position(LogicalPosition::new(m.x + (m.width - w) / 2.0, m.y + 8.0))?;
+    }
+    win.set_always_on_top(true)?;
+    Ok(())
+}
+
+/// Snap back to the top-centre spot under the webcam on the window's current display.
+pub fn snap_to_camera(app: &AppHandle) -> tauri::Result<()> {
+    let Some(win) = window(app) else { return Ok(()) };
+    let scale = win.scale_factor()?;
+    let size = win.inner_size()?.to_logical::<f64>(scale);
+    let m = win.current_monitor()?.or(app.primary_monitor()?);
+    if let Some(m) = m {
+        let s = m.scale_factor();
+        let pos = m.position().to_logical::<f64>(s);
+        let msize = m.size().to_logical::<f64>(s);
+        win.set_position(LogicalPosition::new(pos.x + (msize.width - size.width) / 2.0, pos.y + 8.0))?;
+    }
+    Ok(())
+}

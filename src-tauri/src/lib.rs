@@ -1,0 +1,281 @@
+mod hotkeys;
+mod prompter;
+mod state;
+mod store;
+
+use state::AppState;
+use store::{Script, ScriptMeta, Store};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+
+type CmdResult<T> = Result<T, String>;
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    format!("{e:#}")
+}
+
+/// Run a named action from a hotkey, the tray or the command line.
+/// Window-level actions are handled here; scrolling ones go to the prompter.
+pub fn dispatch(app: &AppHandle, action: &str) {
+    match action {
+        "visibility" => prompter::toggle_visibility(app),
+        "lock" => prompter::toggle_locked(app),
+        "close" => prompter::close(app),
+        "show-main" => show_main(app),
+        _ => {
+            if prompter::window(app).is_none() {
+                if action == "toggle" {
+                    prompter::toggle_visibility(app);
+                }
+                return;
+            }
+            let _ = app.emit_to(prompter::LABEL, "reko:action", action);
+        }
+    }
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn handle_args(app: &AppHandle, args: &[String]) {
+    if let Some(action) = args.iter().position(|a| a == "--action").and_then(|i| args.get(i + 1)) {
+        dispatch(app, action);
+    } else {
+        show_main(app);
+    }
+}
+
+// ---- commands -------------------------------------------------------------
+
+#[tauri::command]
+fn list_scripts(state: tauri::State<AppState>) -> CmdResult<Vec<ScriptMeta>> {
+    state.store.list().map_err(err)
+}
+
+#[tauri::command]
+fn get_script(state: tauri::State<AppState>, id: String) -> CmdResult<Option<Script>> {
+    state.store.get(&id).map_err(err)
+}
+
+#[tauri::command]
+fn create_script(state: tauri::State<AppState>, title: String, body: String) -> CmdResult<Script> {
+    state.store.create(&title, &body).map_err(err)
+}
+
+#[tauri::command]
+fn update_script(app: AppHandle, state: tauri::State<AppState>, id: String, title: String, body: String) -> CmdResult<i64> {
+    let t = state.store.update(&id, &title, &body).map_err(err)?;
+    let _ = app.emit_to(prompter::LABEL, "reko:script-updated", &id);
+    Ok(t)
+}
+
+#[tauri::command]
+fn delete_script(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
+    state.store.delete(&id).map_err(err)?;
+    if state.current.lock().as_deref() == Some(id.as_str()) {
+        prompter::close(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_setting(state: tauri::State<AppState>, key: String) -> CmdResult<Option<String>> {
+    state.store.get_kv(&format!("setting:{key}")).map_err(err)
+}
+
+#[tauri::command]
+fn set_setting(state: tauri::State<AppState>, key: String, value: String) -> CmdResult<()> {
+    state.store.set_kv(&format!("setting:{key}"), &value).map_err(err)
+}
+
+#[tauri::command]
+fn open_prompter(app: AppHandle, id: String) -> CmdResult<()> {
+    prompter::open(&app, id).map_err(err)
+}
+
+#[tauri::command]
+fn current_script(state: tauri::State<AppState>) -> Option<String> {
+    state.current.lock().clone()
+}
+
+#[tauri::command]
+fn prompter_open(app: AppHandle) -> bool {
+    prompter::window(&app).is_some()
+}
+
+#[tauri::command]
+fn run_action(app: AppHandle, action: String) {
+    dispatch(&app, &action);
+}
+
+#[tauri::command]
+fn set_locked(app: AppHandle, locked: bool) -> CmdResult<()> {
+    prompter::set_locked(&app, locked).map_err(err)
+}
+
+#[tauri::command]
+fn is_locked(state: tauri::State<AppState>) -> bool {
+    *state.locked.lock()
+}
+
+#[tauri::command]
+fn list_monitors(app: AppHandle) -> Vec<prompter::MonitorInfo> {
+    prompter::monitors(&app)
+}
+
+#[tauri::command]
+fn prompter_to_monitor(app: AppHandle, index: usize, fullscreen: bool) -> CmdResult<()> {
+    prompter::to_monitor(&app, index, fullscreen).map_err(err)
+}
+
+#[tauri::command]
+fn snap_to_camera(app: AppHandle) -> CmdResult<()> {
+    prompter::snap_to_camera(&app).map_err(err)
+}
+
+#[tauri::command]
+fn hotkey_info(app: AppHandle) -> hotkeys::HotkeyInfo {
+    hotkeys::info(&app)
+}
+
+#[tauri::command]
+fn set_hotkeys(app: AppHandle, state: tauri::State<AppState>, bindings: hotkeys::Bindings) -> CmdResult<hotkeys::HotkeyInfo> {
+    state.store.set_kv("hotkeys", &serde_json::to_string(&bindings).map_err(err)?).map_err(err)?;
+    hotkeys::apply(&app);
+    Ok(hotkeys::info(&app))
+}
+
+#[tauri::command]
+fn install_gnome_hotkeys(app: AppHandle) -> CmdResult<hotkeys::HotkeyInfo> {
+    hotkeys::gnome_install(&hotkeys::load(&app)).map_err(err)?;
+    Ok(hotkeys::info(&app))
+}
+
+#[tauri::command]
+fn remove_gnome_hotkeys(app: AppHandle) -> CmdResult<hotkeys::HotkeyInfo> {
+    hotkeys::gnome_remove().map_err(err)?;
+    Ok(hotkeys::info(&app))
+}
+
+#[tauri::command]
+fn read_text_file(path: String) -> CmdResult<String> {
+    let bytes = std::fs::read(&path).map_err(err)?;
+    if bytes.len() > 5 * 1024 * 1024 {
+        return Err("That file is over 5 MB, which is too big for a script.".into());
+    }
+    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
+}
+
+#[tauri::command]
+fn write_text_file(path: String, contents: String) -> CmdResult<()> {
+    std::fs::write(&path, contents).map_err(err)
+}
+
+#[tauri::command]
+fn platform_info() -> serde_json::Value {
+    serde_json::json!({
+        "os": std::env::consts::OS,
+        "gnomeWayland": hotkeys::is_gnome_wayland(),
+    })
+}
+
+// ---- app ------------------------------------------------------------------
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "show-main", "Open Reko", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle", "Play / pause", true, None::<&str>)?;
+    let vis = MenuItem::with_id(app, "visibility", "Show / hide prompter", true, None::<&str>)?;
+    let lock = MenuItem::with_id(app, "lock", "Lock / unlock prompter", true, None::<&str>)?;
+    let close = MenuItem::with_id(app, "close", "Close prompter", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Reko", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&open, &sep, &toggle, &vis, &lock, &close, &sep2, &quit])?;
+    TrayIconBuilder::with_id("reko")
+        .icon(app.default_window_icon().cloned().expect("icon"))
+        .tooltip("Reko")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "quit" => {
+                prompter::save_geometry(app);
+                app.exit(0);
+            }
+            other => dispatch(app, other),
+        })
+        .build(app)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let store = Store::open().expect("opening the Reko library");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| handle_args(app, &args)))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::new(store))
+        .setup(|app| {
+            let handle = app.handle().clone();
+            build_tray(&handle)?;
+            if let Some(main) = handle.get_webview_window("main") {
+                // Same XWayland quirk as the prompter: re-apply the initial size.
+                let m = main.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    let _ = m.set_size(tauri::LogicalSize::new(1180.0, 760.0));
+                    let _ = m.center();
+                });
+            }
+            hotkeys::apply(&handle);
+            let args: Vec<String> = std::env::args().collect();
+            if args.iter().any(|a| a == "--action") {
+                handle_args(&handle, &args);
+            }
+            Ok(())
+        })
+        .on_window_event(|win, ev| {
+            // Closing the library keeps Reko in the tray so hotkeys keep working.
+            if win.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = ev {
+                    api.prevent_close();
+                    let _ = win.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_scripts,
+            get_script,
+            create_script,
+            update_script,
+            delete_script,
+            get_setting,
+            set_setting,
+            open_prompter,
+            current_script,
+            prompter_open,
+            run_action,
+            set_locked,
+            is_locked,
+            list_monitors,
+            prompter_to_monitor,
+            snap_to_camera,
+            hotkey_info,
+            set_hotkeys,
+            install_gnome_hotkeys,
+            remove_gnome_hotkeys,
+            read_text_file,
+            write_text_file,
+            platform_info,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Reko");
+}

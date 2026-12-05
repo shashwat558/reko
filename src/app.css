@@ -1,0 +1,389 @@
+/*
+  Reko design tokens.
+  A quiet desktop tool: neutral graphite, hairline edges, one typeface,
+  13px base. Amber marks the reading line; nothing else is coloured.
+*/
+:root {
+  --font: "Inter Variable", "Ubuntu Sans", system-ui, sans-serif;
+
+  --bg: #111111;
+  --sidebar: #161616;
+  --panel: #1a1a1a;
+  --raised: #202020;
+  --field: #1c1c1c;
+  --hover: rgb(255 255 255 / 0.05);
+  --active: rgb(255 255 255 / 0.08);
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.14);
+
+  --ink: #ededed;
+  --ink-2: #a0a0a0;
+  --ink-3: #6e6e6e;
+  --inverse-bg: #ededed;
+  --inverse-ink: #111111;
+
+  --rec: #e5484d;
+  --rec-hover: #ee5b60;
+  --rec-soft: rgb(229 72 77 / 0.12);
+  --ok: #3dd68c;
+  --warn: #f5a524;
+  --focus: #6e9fff;
+
+  --r-s: 5px;
+  --r: 7px;
+  --r-l: 10px;
+  --dialog-shadow: 0 0 0 1px var(--line-strong), 0 18px 48px rgb(0 0 0 / 0.45);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #fcfcfc;
+  --sidebar: #f5f5f5;
+  --panel: #ffffff;
+  --raised: #ffffff;
+  --field: #ffffff;
+  --hover: rgb(0 0 0 / 0.04);
+  --active: rgb(0 0 0 / 0.07);
+  --line: rgb(0 0 0 / 0.09);
+  --line-strong: rgb(0 0 0 / 0.16);
+  --ink: #171717;
+  --ink-2: #5c5c5c;
+  --ink-3: #8f8f8f;
+  --inverse-bg: #171717;
+  --inverse-ink: #fcfcfc;
+  --rec: #dc3e43;
+  --rec-hover: #c9353a;
+  --dialog-shadow: 0 0 0 1px var(--line), 0 18px 48px rgb(0 0 0 / 0.14);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font: 13px/1.45 var(--font);
+  font-feature-settings: "cv11", "ss03";
+  color: var(--ink);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+  cursor: default;
+}
+
+#app {
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: default;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------- buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-s);
+  font-weight: 500;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  white-space: nowrap;
+  transition: background 0.12s var(--ease);
+}
+.btn:hover {
+  background: color-mix(in srgb, var(--raised), var(--ink) 6%);
+}
+.btn:active {
+  background: color-mix(in srgb, var(--raised), var(--ink) 10%);
+}
+.btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.btn.primary {
+  background: var(--inverse-bg);
+  color: var(--inverse-ink);
+  box-shadow: none;
+}
+.btn.primary:hover {
+  background: color-mix(in srgb, var(--inverse-bg), var(--bg) 12%);
+}
+.btn.record {
+  background: var(--rec);
+  color: white;
+  box-shadow: none;
+}
+.btn.record:hover {
+  background: var(--rec-hover);
+}
+.btn.ghost {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+.btn.ghost:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.btn.icon {
+  width: 28px;
+  padding: 0;
+}
+.btn.lg {
+  height: 34px;
+  padding: 0 14px;
+}
+
+/* ---------- form bits ---------- */
+
+.select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+}
+.select select {
+  width: 100%;
+  height: 28px;
+  padding: 0 24px 0 8px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  appearance: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.select select:hover {
+  background: var(--hover);
+}
+.select select option {
+  background: var(--panel);
+  color: var(--ink);
+}
+.select :global(svg),
+.select svg {
+  position: absolute;
+  right: 6px;
+  pointer-events: none;
+  color: var(--ink-3);
+}
+
+.switch {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  flex: none;
+  border-radius: 16px;
+  background: var(--line-strong);
+  transition: background 0.15s var(--ease);
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s var(--ease);
+}
+.switch.on {
+  background: var(--ink);
+}
+.switch.on::after {
+  transform: translateX(12px);
+  background: var(--bg);
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 6px;
+  background: var(--active);
+}
+.segmented button {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.segmented button:hover {
+  color: var(--ink);
+}
+.segmented button.active {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.2);
+}
+
+.kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.keys {
+  display: inline-flex;
+  gap: 3px;
+}
+
+/* Grouped list, as in GNOME preferences */
+.group {
+  border-radius: var(--r-l);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.group > .row + .row {
+  border-top: 1px solid var(--line);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px;
+  width: 100%;
+  text-align: left;
+}
+button.row:hover {
+  background: var(--hover);
+}
+.row > svg,
+.row > :global(svg) {
+  flex: none;
+  color: var(--ink-2);
+}
+.row .text {
+  flex: 1;
+}
+.row .label {
+  font-weight: 500;
+}
+.row .desc {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-top: 1px;
+}
+
+.muted {
+  color: var(--ink-2);
+}
+.subtle {
+  color: var(--ink-3);
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- range slider ---------- */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  background: transparent;
+  margin: 0;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--ink-2) var(--fill, 50%), var(--line-strong) var(--fill, 50%));
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--panel);
+}

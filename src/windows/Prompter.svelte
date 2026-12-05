@@ -1,0 +1,652 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { api, type Script } from "../lib/api";
+  import { parse, formatDuration } from "../lib/script";
+  import { settings, update, loadSettings, FONTS, clamp } from "../lib/settings.svelte";
+  import Icon from "../lib/Icon.svelte";
+
+  const win = getCurrentWindow();
+
+  let script = $state<Script | null>(null);
+  const parsed = $derived(parse(script?.body ?? ""));
+
+  let content: HTMLDivElement | undefined = $state();
+  let vh = $state(0);
+  let contentH = $state(0);
+
+  let pos = $state(0); // px scrolled from the top
+  let playing = $state(false);
+  let countdown = $state(0);
+  let locked = $state(false);
+  let fullscreen = $state(false);
+  let pointerInside = $state(false);
+  let idle = $state(false);
+
+  let velocity = 0; // current px/s, eases toward the target
+  let glide: number | null = null; // animated jump target
+  const consumedPauses = new Set<number>();
+
+  const lineH = $derived(settings.fontSize * settings.lineHeight);
+  const pxPerSec = $derived(settings.speed * 0.1 * lineH);
+  const topPad = $derived(Math.round(vh * settings.readingLinePos));
+  const maxPos = $derived(Math.max(0, contentH - vh));
+  const progress = $derived(maxPos ? pos / maxPos : 0);
+  const remaining = $derived(pxPerSec ? (maxPos - pos) / pxPerSec : 0);
+  const chrome = $derived(!locked && (pointerInside || !playing) && !idle);
+
+  const bg = $derived(`color-mix(in srgb, ${settings.bgColor} ${Math.round(settings.bgOpacity * 100)}%, transparent)`);
+  const mirror = $derived(`scale(${settings.mirrorX ? -1 : 1}, ${settings.mirrorY ? -1 : 1})`);
+  const mask = $derived.by(() => {
+    if (!settings.dimRead) return "none";
+    const a = Math.max(0, topPad - lineH * 0.9);
+    return `linear-gradient(to bottom, rgb(0 0 0 / 0.32) 0px, rgb(0 0 0 / 0.32) ${a}px, #000 ${topPad}px, #000 calc(100% - 28px), rgb(0 0 0 / 0.5) 100%)`;
+  });
+
+  // ---- animation loop: runs only while something moves -------------------
+
+  let raf = 0;
+  let last = 0;
+
+  function kick() {
+    if (!raf) {
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+  }
+
+  function frame(t: number) {
+    const dt = Math.min(0.05, (t - last) / 1000);
+    last = t;
+
+    if (glide !== null) {
+      const d = glide - pos;
+      if (Math.abs(d) < 0.5) {
+        pos = glide;
+        glide = null;
+      } else {
+        pos += d * Math.min(1, dt * 12);
+      }
+    }
+
+    const target = playing && countdown === 0 ? pxPerSec : 0;
+    velocity += (target - velocity) * Math.min(1, dt * 5);
+    if (target === 0 && Math.abs(velocity) < 0.3) velocity = 0;
+    if (velocity) {
+      pos += velocity * dt;
+      checkPauses();
+    }
+
+    if (pos >= maxPos) {
+      pos = maxPos;
+      if (playing && countdown === 0) playing = false;
+    }
+    if (pos < 0) pos = 0;
+
+    if (playing || velocity || glide !== null) {
+      raf = requestAnimationFrame(frame);
+    } else {
+      raf = 0;
+    }
+  }
+
+  function pauseMarkers(): HTMLElement[] {
+    return content ? Array.from(content.querySelectorAll<HTMLElement>("[data-pause]")) : [];
+  }
+
+  function checkPauses() {
+    const line = pos + topPad;
+    for (const el of pauseMarkers()) {
+      const i = Number(el.dataset.pause);
+      const top = el.offsetTop;
+      if (consumedPauses.has(i)) {
+        if (top > line + 4) consumedPauses.delete(i); // scrolled back above it
+        continue;
+      }
+      if (settings.stopAtPause && playing && top <= line) {
+        consumedPauses.add(i);
+        playing = false;
+        velocity = 0;
+        pos = top - topPad;
+        return;
+      }
+    }
+  }
+
+  // ---- controls -------------------------------------------------------------
+
+  let countdownTimer: ReturnType<typeof setInterval> | undefined;
+
+  function stopCountdown() {
+    clearInterval(countdownTimer);
+    countdownTimer = undefined;
+    countdown = 0;
+  }
+
+  function play() {
+    if (pos >= maxPos - 1) {
+      // Finished: start over from the top.
+      glide = null;
+      pos = 0;
+      consumedPauses.clear();
+    }
+    playing = true;
+    if (settings.countdown > 0 && pos < 1) {
+      countdown = settings.countdown;
+      countdownTimer = setInterval(() => {
+        countdown -= 1;
+        if (countdown <= 0) {
+          stopCountdown();
+          kick();
+        }
+      }, 1000);
+    }
+    kick();
+  }
+
+  function pause() {
+    playing = false;
+    stopCountdown();
+    kick();
+  }
+
+  function toggle() {
+    playing ? pause() : play();
+  }
+
+  function jumpTo(p: number) {
+    glide = clamp(p, 0, maxPos);
+    if (p <= 0) consumedPauses.clear();
+    kick();
+  }
+
+  function jump(lines: number) {
+    jumpTo((glide ?? pos) + lines * lineH);
+  }
+
+  function restart() {
+    pause();
+    jumpTo(0);
+  }
+
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  function faster() {
+    update({ speed: round1(clamp(settings.speed + (settings.speed < 2 ? 0.25 : 0.5), 0.25, 30)) });
+  }
+  function slower() {
+    update({ speed: round1(clamp(settings.speed - (settings.speed <= 2 ? 0.25 : 0.5), 0.25, 30)) });
+  }
+  function bigger() {
+    update({ fontSize: clamp(settings.fontSize + 4, 16, 160) });
+  }
+  function smaller() {
+    update({ fontSize: clamp(settings.fontSize - 4, 16, 160) });
+  }
+
+  async function toggleFullscreen() {
+    fullscreen = !(await win.isFullscreen());
+    await win.setFullscreen(fullscreen);
+  }
+
+  function runAction(a: string) {
+    switch (a) {
+      case "toggle": return toggle();
+      case "pause": return pause();
+      case "faster": return faster();
+      case "slower": return slower();
+      case "back": return jump(-settings.jumpLines);
+      case "forward": return jump(settings.jumpLines);
+      case "restart": return restart();
+    }
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key;
+    let handled = true;
+    if (k === " " || k === "b" || k === "." || k === "Enter") toggle();
+    else if (k === "ArrowUp") faster();
+    else if (k === "ArrowDown") slower();
+    else if (k === "PageUp" || k === "ArrowLeft") jump(-settings.jumpLines);
+    else if (k === "PageDown" || k === "ArrowRight") jump(settings.jumpLines);
+    else if (k === "Home") restart();
+    else if (k === "End") jumpTo(maxPos);
+    else if (k === "+" || k === "=") bigger();
+    else if (k === "-" || k === "_") smaller();
+    else if (k === "m") update({ mirrorX: !settings.mirrorX });
+    else if (k === "f") toggleFullscreen();
+    else if (k === "l") api.setLocked(true);
+    else if (k === "Escape") fullscreen ? toggleFullscreen() : pause();
+    else handled = false;
+    if (handled) e.preventDefault();
+  }
+
+  function onWheel(e: WheelEvent) {
+    e.preventDefault();
+    const scale = e.deltaMode === 1 ? lineH : e.deltaMode === 2 ? vh : 1;
+    const dy = e.deltaY * scale * (settings.mirrorY ? -1 : 1);
+    glide = null;
+    pos = clamp(pos + dy, 0, maxPos);
+    checkPauses();
+  }
+
+  /** Click a word or line to bring it to the reading line. */
+  function onContentClick(e: MouseEvent) {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-w], .block");
+    if (!el || !content) return;
+    let top = 0;
+    for (let n: HTMLElement | null = el; n && n !== content; n = n.offsetParent as HTMLElement | null) top += n.offsetTop;
+    jumpTo(top - topPad);
+  }
+
+  // Hide the toolbar and cursor while reading.
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  function onPointerMove() {
+    idle = false;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => (idle = playing), 1800);
+  }
+
+  // Keep roughly the same place in the text when it reflows.
+  let prevH = 0;
+  $effect(() => {
+    const h = contentH;
+    if (prevH && h && h !== prevH && !playing) pos = clamp((pos * h) / prevH, 0, Math.max(0, h - vh));
+    prevH = h;
+  });
+
+  // ---- loading --------------------------------------------------------------
+
+  async function load(id: string | null, keepPlace = false) {
+    if (!id) return;
+    const s = await api.getScript(id);
+    if (!s) return;
+    script = s;
+    if (!keepPlace) {
+      pause();
+      pos = 0;
+      glide = null;
+      consumedPauses.clear();
+    }
+  }
+
+  onMount(() => {
+    const unlisten: Promise<() => void>[] = [];
+    (async () => {
+      await loadSettings();
+      await load(await api.currentScript());
+      locked = await api.isLocked();
+      fullscreen = await win.isFullscreen();
+    })();
+    unlisten.push(listen<string>("reko:load", (e) => load(e.payload)));
+    unlisten.push(
+      listen<string>("reko:script-updated", (e) => {
+        if (e.payload === script?.id) load(e.payload, true);
+      }),
+    );
+    unlisten.push(listen<string>("reko:action", (e) => runAction(e.payload)));
+    unlisten.push(listen<boolean>("reko:locked", (e) => (locked = e.payload)));
+    return () => {
+      cancelAnimationFrame(raf);
+      stopCountdown();
+      unlisten.forEach((p) => p.then((f) => f()));
+    };
+  });
+
+  type Dir = "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest";
+  const edges: Dir[] = ["North", "South", "East", "West", "NorthEast", "NorthWest", "SouthEast", "SouthWest"];
+</script>
+
+<svelte:window onkeydown={onKey} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="prompter"
+  class:fullscreen
+  class:idle={idle && !locked}
+  style:background={bg}
+  onpointerenter={() => (pointerInside = true)}
+  onpointerleave={() => (pointerInside = false)}
+  onpointermove={onPointerMove}
+>
+  <div
+    class="viewport"
+    bind:clientHeight={vh}
+    style:transform={mirror}
+    style:mask-image={mask}
+    style:-webkit-mask-image={mask}
+    onwheel={onWheel}
+  >
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div
+      class="content"
+      bind:this={content}
+      bind:offsetHeight={contentH}
+      onclick={onContentClick}
+      style:transform="translate3d(0, {-pos}px, 0)"
+      style:padding-top="{topPad}px"
+      style:padding-bottom="{Math.max(0, vh - topPad)}px"
+      style:padding-left="{settings.margin}%"
+      style:padding-right="{settings.margin}%"
+      style:font-family={FONTS[settings.font].stack}
+      style:font-size="{settings.fontSize}px"
+      style:font-weight={settings.weight}
+      style:line-height={settings.lineHeight}
+      style:text-align={settings.align}
+      style:color={settings.textColor}
+    >
+      {#if !script}
+        <p class="block empty">Pick a script in Reko to start.</p>
+      {:else if parsed.blocks.length === 0}
+        <p class="block empty">This script is empty.</p>
+      {/if}
+      {#each parsed.blocks as b, bi (bi)}
+        {#if b.kind === "heading"}
+          <div class="block heading">{b.text}</div>
+        {:else if b.kind === "divider"}
+          <div class="block divider"></div>
+        {:else if b.kind === "pause"}
+          <div class="block pause" data-pause={bi}><span>Pause</span></div>
+        {:else}
+          <p class="block">{#each b.inlines as it, ii (ii)}{#if it.kind === "word"}<span data-w={it.index} class:bold={it.bold}>{it.text}</span>{:else if it.kind === "space"}{" "}{:else if it.kind === "break"}<br />{:else}<span class="note">[{it.text}]</span>{/if}{/each}</p>
+        {/if}
+      {/each}
+    </div>
+
+    {#if settings.readingLine}
+      <div class="reading-line" style:top="{topPad}px" style:height="{lineH}px"></div>
+    {/if}
+  </div>
+
+  {#if countdown > 0}
+    <div class="countdown">{countdown}</div>
+  {/if}
+
+  {#if !locked}
+    <div class="toolbar" class:show={chrome} data-tauri-drag-region>
+      <span class="grip" data-tauri-drag-region><Icon name="drag" size={14} /></span>
+      <button class="tb play" onclick={toggle} title="Play / pause (Space)">
+        <Icon name={playing ? "pause" : "play"} size={15} />
+      </button>
+      <div class="group-ctl" title="Speed (↑ ↓)">
+        <button class="tb" onclick={slower}><Icon name="minus" size={13} /></button>
+        <span class="val tnum">{settings.speed.toFixed(settings.speed % 1 ? 2 : 0).replace(/0$/, "")}</span>
+        <button class="tb" onclick={faster}><Icon name="plus" size={13} /></button>
+      </div>
+      <div class="group-ctl" title="Text size (+ −)">
+        <button class="tb" onclick={smaller}><Icon name="minus" size={13} /></button>
+        <span class="val"><Icon name="text" size={13} /></span>
+        <button class="tb" onclick={bigger}><Icon name="plus" size={13} /></button>
+      </div>
+      <button class="tb" class:on={settings.mirrorX} onclick={() => update({ mirrorX: !settings.mirrorX })} title="Mirror (M)">
+        <Icon name="flip" size={15} />
+      </button>
+      <span class="spacer" data-tauri-drag-region></span>
+      <button class="tb" onclick={restart} title="Back to start (Home)"><Icon name="restart" size={14} /></button>
+      <button class="tb" onclick={() => api.snapToCamera()} title="Move under the camera"><Icon name="target" size={15} /></button>
+      <button class="tb" onclick={toggleFullscreen} title="Full screen (F)"><Icon name="fullscreen" size={14} /></button>
+      <button class="tb" onclick={() => api.setLocked(true)} title="Lock: clicks go to the app behind (L)">
+        <Icon name="unlock" size={14} />
+      </button>
+      <button class="tb" onclick={() => win.close()} title="Close"><Icon name="close" size={14} /></button>
+    </div>
+  {:else}
+    <div class="lock-badge" title="Locked. Unlock from the tray or with your shortcut."><Icon name="lock" size={12} /></div>
+  {/if}
+
+  {#if settings.showProgress && script}
+    <div class="footer" class:show={chrome || !playing}>
+      <span class="tnum">{formatDuration(remaining)} left</span>
+    </div>
+    <div class="progress"><div style:width="{progress * 100}%"></div></div>
+  {/if}
+
+  {#if !locked && !fullscreen}
+    {#each edges as d (d)}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="edge {d}" onpointerdown={(e) => { e.preventDefault(); win.startResizeDragging(d); }}></div>
+    {/each}
+  {/if}
+</div>
+
+<style>
+  :global(html[data-window="prompter"]),
+  :global(html[data-window="prompter"] body) {
+    background: transparent;
+  }
+
+  .prompter {
+    position: relative;
+    height: 100vh;
+    overflow: hidden;
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  }
+  .prompter.fullscreen {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .prompter.idle {
+    cursor: none;
+  }
+
+  .viewport {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .content {
+    position: relative;
+    will-change: transform;
+    overflow-wrap: break-word;
+    font-feature-settings: "cv11", "ss03";
+    -webkit-font-smoothing: antialiased;
+  }
+  .content p {
+    margin: 0 0 0.75em;
+  }
+  .bold {
+    font-weight: 800;
+  }
+  .note {
+    font-style: italic;
+    font-weight: 400;
+    opacity: 0.42;
+    font-size: 0.78em;
+  }
+  .heading {
+    margin: 0.4em 0 0.35em;
+    font-size: 0.42em;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.5;
+  }
+  .divider {
+    height: 0;
+    margin: 0.5em 0 0.9em;
+    border-top: 2px solid currentColor;
+    opacity: 0.18;
+  }
+  .pause {
+    margin: 0.2em 0 0.85em;
+    font-size: 0.36em;
+    line-height: 1;
+  }
+  .pause span {
+    display: inline-block;
+    padding: 0.45em 0.9em;
+    border-radius: 99px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f5a524;
+    box-shadow: inset 0 0 0 1.5px rgb(245 165 36 / 0.5);
+  }
+  .empty {
+    font-size: 0.5em;
+    opacity: 0.5;
+    font-weight: 500;
+  }
+
+  .reading-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+    background: rgb(255 255 255 / 0.035);
+  }
+  .reading-line::before {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 50%;
+    border: 7px solid transparent;
+    border-left: 9px solid #f5a524;
+    transform: translateY(-50%);
+  }
+
+  .countdown {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 96px;
+    font-weight: 700;
+    color: #fff;
+    background: rgb(0 0 0 / 0.45);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+
+  .toolbar {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translate(-50%, -4px);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    width: min(560px, calc(100% - 12px));
+    height: 34px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: rgb(22 22 22 / 0.92);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 6px 20px rgb(0 0 0 / 0.35);
+    color: #d8d8d8;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s var(--ease), transform 0.18s var(--ease);
+  }
+  .toolbar.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+  }
+  .grip {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    color: #777;
+  }
+  .grip :global(svg) {
+    pointer-events: none;
+  }
+  .spacer {
+    flex: 1;
+    align-self: stretch;
+  }
+  .tb {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 26px;
+    border-radius: 6px;
+    flex: none;
+  }
+  .tb:hover {
+    background: rgb(255 255 255 / 0.08);
+    color: #fff;
+  }
+  .tb.on {
+    color: #f5a524;
+  }
+  .tb.play {
+    width: 32px;
+    background: #ededed;
+    color: #111;
+    margin-right: 4px;
+  }
+  .tb.play:hover {
+    background: #fff;
+    color: #000;
+  }
+  .group-ctl {
+    display: flex;
+    align-items: center;
+    border-radius: 7px;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+    margin: 0 2px;
+  }
+  .group-ctl .tb {
+    width: 24px;
+  }
+  .val {
+    display: grid;
+    place-items: center;
+    min-width: 26px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #bbb;
+  }
+
+  .footer {
+    position: absolute;
+    right: 10px;
+    bottom: 7px;
+    font-size: 11px;
+    font-weight: 500;
+    color: rgb(255 255 255 / 0.55);
+    opacity: 0;
+    transition: opacity 0.2s var(--ease);
+    pointer-events: none;
+  }
+  .footer.show {
+    opacity: 1;
+  }
+  .progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: rgb(255 255 255 / 0.06);
+    pointer-events: none;
+  }
+  .progress div {
+    height: 100%;
+    background: rgb(255 255 255 / 0.4);
+  }
+
+  .lock-badge {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    color: rgb(255 255 255 / 0.3);
+    pointer-events: none;
+  }
+
+  .edge {
+    position: absolute;
+    z-index: 5;
+  }
+  .North { top: 0; left: 10px; right: 10px; height: 5px; cursor: n-resize; }
+  .South { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: s-resize; }
+  .East { right: 0; top: 10px; bottom: 10px; width: 5px; cursor: e-resize; }
+  .West { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: w-resize; }
+  .NorthEast { top: 0; right: 0; width: 10px; height: 10px; cursor: ne-resize; }
+  .NorthWest { top: 0; left: 0; width: 10px; height: 10px; cursor: nw-resize; }
+  .SouthEast { bottom: 0; right: 0; width: 10px; height: 10px; cursor: se-resize; }
+  .SouthWest { bottom: 0; left: 0; width: 10px; height: 10px; cursor: sw-resize; }
+</style>
