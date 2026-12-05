@@ -59,7 +59,14 @@ impl Store {
                  created INTEGER NOT NULL,
                  updated INTEGER NOT NULL
              );
-             CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS rehearsals (
+                 id TEXT PRIMARY KEY,
+                 script_id TEXT NOT NULL,
+                 started INTEGER NOT NULL,
+                 data TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS rehearsals_script ON rehearsals(script_id, started);",
         )?;
         let store = Store { db: Mutex::new(db) };
         let seeded: Option<String> = store.get_kv("seeded")?;
@@ -116,7 +123,53 @@ impl Store {
     }
 
     pub fn delete(&self, id: &str) -> Result<()> {
-        self.db.lock().execute("DELETE FROM scripts WHERE id = ?1", [id])?;
+        let db = self.db.lock();
+        db.execute("DELETE FROM scripts WHERE id = ?1", [id])?;
+        db.execute("DELETE FROM rehearsals WHERE script_id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Save (or update) one rehearsal take. `data` is the prompter's summary, kept as JSON
+    /// so new stats can be added without migrations.
+    pub fn save_rehearsal(&self, id: &str, script_id: &str, started: i64, data: &serde_json::Value) -> Result<()> {
+        let db = self.db.lock();
+        db.execute(
+            "INSERT OR REPLACE INTO rehearsals (id, script_id, started, data) VALUES (?1, ?2, ?3, ?4)",
+            params![id, script_id, started, data.to_string()],
+        )?;
+        // Keep the 50 most recent takes per script.
+        db.execute(
+            "DELETE FROM rehearsals WHERE script_id = ?1 AND id NOT IN
+               (SELECT id FROM rehearsals WHERE script_id = ?1 ORDER BY started DESC LIMIT 50)",
+            params![script_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_rehearsals(&self, script_id: &str) -> Result<Vec<serde_json::Value>> {
+        let db = self.db.lock();
+        let mut stmt = db.prepare("SELECT id, started, data FROM rehearsals WHERE script_id = ?1 ORDER BY started DESC")?;
+        let rows = stmt.query_map(params![script_id], |r| {
+            let id: String = r.get(0)?;
+            let started: i64 = r.get(1)?;
+            let data: String = r.get(2)?;
+            Ok((id, started, data))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, started, data) = row?;
+            let mut v: serde_json::Value = serde_json::from_str(&data).unwrap_or(serde_json::json!({}));
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("id".into(), id.into());
+                obj.insert("started".into(), started.into());
+            }
+            out.push(v);
+        }
+        Ok(out)
+    }
+
+    pub fn delete_rehearsal(&self, id: &str) -> Result<()> {
+        self.db.lock().execute("DELETE FROM rehearsals WHERE id = ?1", params![id])?;
         Ok(())
     }
 

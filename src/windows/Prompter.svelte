@@ -6,6 +6,7 @@
   import { parse, formatDuration } from "../lib/script";
   import { settings, update, loadSettings, FONTS, clamp } from "../lib/settings.svelte";
   import Icon from "../lib/Icon.svelte";
+  import { Take } from "../lib/rehearsal";
 
   const win = getCurrentWindow();
 
@@ -162,6 +163,45 @@
     countdown = 0;
   }
 
+  // ---- rehearsal takes ---------------------------------------------------------
+
+  let take: Take | null = null;
+  let takeWasActive = false;
+  let sinceSave = 0;
+
+  function beginTake() {
+    if (take && take.mode !== settings.mode) endTake();
+    if (!take && script) take = new Take(settings.mode, parsed.words, settings.wpm, wordAt(pos));
+  }
+
+  function saveTake() {
+    const s = take?.summary();
+    if (take && s && script) api.saveRehearsal(take.id, script.id, take.started, s).catch(() => {});
+    sinceSave = 0;
+  }
+
+  function endTake() {
+    saveTake();
+    take = null;
+    takeWasActive = false;
+  }
+
+  function takeTick() {
+    if (!take) return;
+    const active = settings.mode === "constant" ? playing && countdown === 0 : listening;
+    take.tick(250, active, settings.mode === "constant" ? active : speaking);
+    // Scrolling modes read whatever passes the reading line; voice mode is
+    // told word by word in onFollow.
+    // (Constant mode stops itself on reaching the end, so also look one tick back.)
+    if ((active || takeWasActive) && settings.mode !== "voice" && glide === null) {
+      // At the end of the scroll the rest of the text is on screen and gets read too.
+      take.read(pos >= maxPos - 1 ? parsed.words.length - 1 : wordAt(pos));
+    }
+    sinceSave += active ? 250 : 0;
+    if ((takeWasActive && !active) || sinceSave >= 20_000) saveTake();
+    takeWasActive = active;
+  }
+
   // ---- word tracking ---------------------------------------------------------
 
   function collectWords() {
@@ -173,7 +213,8 @@
     const line = p + topPad;
     let lo = 0;
     let hi = wordEls.length - 1;
-    let ans = 0;
+    // Past the last word (the end of the script is on screen): the last word.
+    let ans = wordEls.length - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
       const el = wordEls[mid];
@@ -202,6 +243,7 @@
   }
 
   function onFollow(word: number) {
+    take?.read(word, 6);
     highlight(word);
     currentWord = word;
     // Bring the line with the next word to the reading line.
@@ -281,6 +323,7 @@
     if (m !== lastMode) {
       lastMode = m;
       if (playing) pause();
+      endTake();
       clearHighlight();
     }
   });
@@ -288,19 +331,23 @@
   function play() {
     if (settings.mode !== "constant") {
       if (pos >= maxPos - 1) {
+        endTake();
         glide = null;
         pos = 0;
         clearHighlight();
       }
+      beginTake();
       startListening();
       return;
     }
     if (pos >= maxPos - 1) {
       // Finished: start over from the top.
+      endTake();
       glide = null;
       pos = 0;
       consumedPauses.clear();
     }
+    beginTake();
     playing = true;
     if (settings.countdown > 0 && pos < 1) {
       countdown = settings.countdown;
@@ -329,6 +376,7 @@
 
   function jumpTo(p: number) {
     glide = clamp(p, 0, maxPos);
+    take?.moved(wordAt(glide));
     if (p <= 0) consumedPauses.clear();
     syncVoice(glide);
     kick();
@@ -340,6 +388,7 @@
 
   function restart() {
     pause();
+    endTake();
     clearHighlight();
     jumpTo(0);
   }
@@ -405,6 +454,7 @@
     const dy = e.deltaY * scale * (settings.mirrorY ? -1 : 1);
     glide = null;
     pos = clamp(pos + dy, 0, maxPos);
+    take?.moved(wordAt(pos));
     checkPauses();
     syncVoice(pos);
     kick(); // lets the frame loop tell the phone remote
@@ -479,6 +529,7 @@
     script = s;
     if (!keepPlace) {
       pause();
+      endTake();
       pos = 0;
       glide = null;
       consumedPauses.clear();
@@ -499,6 +550,8 @@
       fullscreen = await win.isFullscreen();
       if (settings.dockTop) setDock(true);
     })();
+    const takeTimer = setInterval(takeTick, 250);
+    unlisten.push(Promise.resolve(() => clearInterval(takeTimer)));
     unlisten.push(listen<string>("reko:load", (e) => load(e.payload)));
     unlisten.push(
       listen<string>("reko:script-updated", (e) => {
@@ -548,6 +601,7 @@
     unlisten.push(listen<number>("reko:remote-seek", (e) => jumpTo(e.payload * maxPos)));
     return () => {
       cancelAnimationFrame(raf);
+      saveTake();
       stopCountdown();
       stopListening();
       emit("reko:state", { open: false });

@@ -52,6 +52,9 @@
     dock: '<path d="M3.5 3.5h17"/><path d="M6 3.5v5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-5"/><path d="M12 15v5M9.5 17.5 12 20l2.5-2.5"/>',
     gamepad: '<path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.5l-1 4.4a2.2 2.2 0 0 1-3.8 1L14 15.5h-4L7.9 17.9a2.2 2.2 0 0 1-3.8-1l-1-4.4A4.5 4.5 0 0 1 7.5 7z"/><path d="M8 10v3M6.5 11.5h3"/><path d="M15.5 10.5h.01M17 12.5h.01"/>',
     eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.2 3.9M6.6 7.6A16.5 16.5 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.6 0 3-.4 4.3-1"/><path d="M9.9 10a2.8 2.8 0 0 0 4 4"/>',
+    pen: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+    chart: '<path d="M4 4v16h16"/><path d="M7 15l4-4 3 3 5-6"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l1.5 1.5"/>',
     more: '<circle cx="6" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18" cy="12" r="1.3" fill="currentColor"/>',
   };
 </script>

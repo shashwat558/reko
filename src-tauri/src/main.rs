@@ -15,6 +15,24 @@ fn main() {
         }
         return;
     }
+    if args.get(1).map(String::as_str) == Some("--ai") {
+        if let (Some(task), Some(file)) = (args.get(2), args.get(3)) {
+            if let Err(e) = reko_lib::ai_cli(task, file, args.get(4).cloned()) {
+                eprintln!("ai failed: {e:#}");
+            }
+        } else {
+            eprintln!("usage: reko --ai <task> <file> [model]");
+        }
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("--import-test") {
+        match args.get(2).map(|p| reko_lib::import_test(p)) {
+            Some(Ok(out)) => println!("{out}"),
+            Some(Err(e)) => eprintln!("import failed: {e:#}"),
+            None => eprintln!("usage: reko --import-test <file>"),
+        }
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("--mic-test") {
         if let Err(e) = reko_lib::mic_test(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(5)) {
             eprintln!("mic test failed: {e:#}");

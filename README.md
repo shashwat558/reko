@@ -21,7 +21,9 @@ A free, open-source teleprompter for Linux, macOS and Windows. It floats above y
 - **Phone remote.** Scan a QR code and your phone becomes a remote, showing the script in step with the prompter. No app to install. It works on your local network only, and the link carries a private code.
 - **Game controllers** as remotes: Xbox, PlayStation, Switch Pro, 8BitDo.
 - **Global shortcuts** that work while another app is focused, plus Bluetooth presentation clickers (Page Up / Page Down).
-- **Script library.** Search, autosave, and import/export of `.txt` and `.md`.
+- **Script library.** Search and autosave. Import Word (`.docx`), OpenDocument (`.odt`), PDF, `.txt` and `.md`, by button or by dropping files on the window. Headings and bold carry over from Word.
+- **Rehearsal stats.** Every take is recorded: time, pace against your target, how much you covered, which passages you skipped, and how often you went back. Voice mode charts your real speaking pace over the take.
+- **Rewrite with Claude** (optional, uses your own Anthropic API key): make it sound spoken, tighten, fit to a time, simplify, fix typos, add sections and pauses, write a script from notes, or give your own instruction. Works on the whole script or just the selection, streams in, and Undo puts it back. The key is kept in your system keychain, and text goes to Anthropic only when you run a rewrite.
 - **Your data stays on your machine.** No account, no telemetry. Data lives in `~/.local/share/reko/` on Linux.
 
 ## Roadmap
@@ -29,7 +31,7 @@ A free, open-source teleprompter for Linux, macOS and Windows. It floats above y
 1. ~~Core prompter~~
 2. ~~Voice follow, sound mode, voice commands~~
 3. ~~Hidden from screen sharing, top-edge and notch docking, phone remote, game controllers~~
-4. `.docx` / `.pdf` import, rehearsal stats (pace, skipped lines), optional AI rewrite with your own API key
+4. ~~`.docx` / `.pdf` import, rehearsal stats, AI rewrite with your own API key~~
 5. Camera recording with the script on screen, signed installers, auto-update
 
 ## Shortcuts
@@ -65,7 +67,7 @@ Pick a language in the app under Scroll mode → Voice. Reko downloads it once a
 
 Sound mode uses Silero VAD (MIT). Models are stored in `~/.local/share/reko/models/`.
 
-Command-line checks: `reko --install-model <id>`, `reko --voice-test <id> <file.wav> "script text"`, `reko --mic-test [seconds]` (live mic level and talking/quiet decisions), `reko --gate-test <16kHz.wav>`.
+Command-line checks: `reko --install-model <id>`, `reko --voice-test <id> <file.wav> "script text"`, `reko --mic-test [seconds]` (live mic level and talking/quiet decisions), `reko --gate-test <16kHz.wav>`, `reko --import-test <file>` (shows what importing a document produces), `ANTHROPIC_API_KEY=… reko --ai <task> <file> [model]` (runs a rewrite in the terminal).
 
 ## Linux notes
 

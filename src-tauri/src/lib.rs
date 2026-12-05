@@ -1,6 +1,8 @@
+mod ai;
 mod follow;
 mod gamepad;
 mod hotkeys;
+mod import;
 #[cfg(target_os = "macos")]
 mod macos;
 mod models;
@@ -33,6 +35,10 @@ pub fn dispatch(app: &AppHandle, action: &str) {
         "remote" => {
             show_main(app);
             let _ = app.emit_to("main", "reko:show-remote", ());
+        }
+        a if a.starts_with("main:") => {
+            show_main(app);
+            let _ = app.emit_to("main", "reko:main-action", &a[5..]);
         }
         _ => {
             if prompter::window(app).is_none() {
@@ -291,6 +297,80 @@ fn remote_info(state: tauri::State<AppState>) -> remote::RemoteInfo {
 }
 
 #[tauri::command]
+fn import_file(path: String) -> CmdResult<import::Imported> {
+    import::import_file(std::path::Path::new(&path)).map_err(err)
+}
+
+#[tauri::command]
+fn import_extensions() -> Vec<&'static str> {
+    import::EXTENSIONS.to_vec()
+}
+
+#[tauri::command]
+fn save_rehearsal(app: AppHandle, id: String, script_id: String, started: i64, data: serde_json::Value) -> CmdResult<()> {
+    app.state::<AppState>().store.save_rehearsal(&id, &script_id, started, &data).map_err(err)?;
+    let _ = app.emit("reko:rehearsal-saved", script_id);
+    Ok(())
+}
+
+#[tauri::command]
+fn list_rehearsals(state: tauri::State<AppState>, script_id: String) -> CmdResult<Vec<serde_json::Value>> {
+    state.store.list_rehearsals(&script_id).map_err(err)
+}
+
+#[tauri::command]
+fn delete_rehearsal(state: tauri::State<AppState>, id: String) -> CmdResult<()> {
+    state.store.delete_rehearsal(&id).map_err(err)
+}
+
+#[tauri::command]
+fn ai_models() -> Vec<serde_json::Value> {
+    ai::MODELS.iter().map(|(id, name, note)| serde_json::json!({ "id": id, "name": name, "note": note })).collect()
+}
+
+#[tauri::command]
+async fn ai_key_status() -> ai::KeyStatus {
+    tauri::async_runtime::spawn_blocking(ai::key_status).await.unwrap_or(ai::KeyStatus { set: false, hint: None, storage: None })
+}
+
+#[tauri::command]
+async fn ai_set_key(key: String) -> CmdResult<ai::KeyStatus> {
+    tauri::async_runtime::spawn_blocking(move || ai::set_key(&key)).await.map_err(err)?.map_err(err)
+}
+
+#[tauri::command]
+async fn ai_clear_key() {
+    let _ = tauri::async_runtime::spawn_blocking(ai::clear_key).await;
+}
+
+#[tauri::command]
+async fn ai_test(model: Option<String>) -> CmdResult<String> {
+    tauri::async_runtime::spawn_blocking(move || ai::test_key(model)).await.map_err(err)?.map_err(err)
+}
+
+/// Starts a rewrite in the background. Text arrives as `reko:ai-delta`, then
+/// `reko:ai-done` or `reko:ai-error`.
+#[tauri::command]
+fn ai_run(app: AppHandle, request: ai::Request) {
+    std::thread::spawn(move || {
+        let id = request.id.clone();
+        match ai::run(&app, request) {
+            Ok(done) => {
+                let _ = app.emit("reko:ai-done", done);
+            }
+            Err(e) => {
+                let _ = app.emit("reko:ai-error", serde_json::json!({ "id": id, "message": e.to_string() }));
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn ai_cancel(id: String) {
+    ai::cancel(&id);
+}
+
+#[tauri::command]
 fn gamepads() -> Vec<String> {
     gamepad::connected()
 }
@@ -341,6 +421,27 @@ pub fn install_model_cli(id: &str) -> anyhow::Result<()> {
 
 pub fn gate_test(wav: &str) -> anyhow::Result<()> {
     voice::gate_test(wav)
+}
+
+/// Print what importing a document produces (for checking import by hand).
+pub fn import_test(path: &str) -> anyhow::Result<String> {
+    let imp = import::import_file(std::path::Path::new(path))?;
+    Ok(format!("title: {}\n---\n{}", imp.title, imp.body))
+}
+
+/// Run one AI rewrite from the command line, printing text as it streams.
+/// Reads the key from ANTHROPIC_API_KEY so it never touches the keychain.
+pub fn ai_cli(task: &str, path: &str, model: Option<String>) -> anyhow::Result<()> {
+    use std::io::Write;
+    let key = std::env::var("ANTHROPIC_API_KEY").map_err(|_| anyhow::anyhow!("set ANTHROPIC_API_KEY"))?;
+    let text = std::fs::read_to_string(path)?;
+    let req = ai::Request { id: "cli".into(), task: task.into(), text, context: None, instruction: None, target_words: None, model };
+    let done = ai::run_with(&key, req, &|t| {
+        print!("{t}");
+        let _ = std::io::stdout().flush();
+    })?;
+    eprintln!("\n[stop: {}, model: {}, tokens in/out: {}/{}]", done.stop_reason, done.model, done.input_tokens, done.output_tokens);
+    Ok(())
 }
 
 pub fn mic_test(secs: u64) -> anyhow::Result<()> {
@@ -432,6 +533,18 @@ pub fn run() {
             remote_stop,
             remote_info,
             gamepads,
+            import_file,
+            import_extensions,
+            save_rehearsal,
+            list_rehearsals,
+            delete_rehearsal,
+            ai_models,
+            ai_key_status,
+            ai_set_key,
+            ai_clear_key,
+            ai_test,
+            ai_run,
+            ai_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Reko");

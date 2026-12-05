@@ -71,6 +71,41 @@ export interface DockInfo {
   notchHeight: number;
 }
 
+export interface Imported {
+  title: string;
+  body: string;
+}
+
+export interface AiModel {
+  id: string;
+  name: string;
+  note: string;
+}
+
+export interface AiKeyStatus {
+  set: boolean;
+  hint: string | null;
+  storage: "keychain" | "file" | null;
+}
+
+export interface AiRequest {
+  id: string;
+  task: string;
+  text: string;
+  context?: string | null;
+  instruction?: string | null;
+  targetWords?: number | null;
+  model?: string | null;
+}
+
+export interface AiDone {
+  id: string;
+  stopReason: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export const api = {
   listScripts: () => invoke<ScriptMeta[]>("list_scripts"),
   getScript: (id: string) => invoke<Script | null>("get_script", { id }),
@@ -108,6 +143,19 @@ export const api = {
   remoteStart: () => invoke<RemoteInfo>("remote_start"),
   remoteStop: () => invoke<void>("remote_stop"),
   remoteInfo: () => invoke<RemoteInfo>("remote_info"),
+  importFile: (path: string) => invoke<Imported>("import_file", { path }),
+  importExtensions: () => invoke<string[]>("import_extensions"),
+  saveRehearsal: (id: string, scriptId: string, started: number, data: unknown) =>
+    invoke<void>("save_rehearsal", { id, scriptId, started, data }),
+  listRehearsals: (scriptId: string) => invoke<import("./rehearsal").TakeSummary[]>("list_rehearsals", { scriptId }),
+  deleteRehearsal: (id: string) => invoke<void>("delete_rehearsal", { id }),
+  aiModels: () => invoke<AiModel[]>("ai_models"),
+  aiKeyStatus: () => invoke<AiKeyStatus>("ai_key_status"),
+  aiSetKey: (key: string) => invoke<AiKeyStatus>("ai_set_key", { key }),
+  aiClearKey: () => invoke<void>("ai_clear_key"),
+  aiTest: (model: string | null) => invoke<string>("ai_test", { model }),
+  aiRun: (request: AiRequest) => invoke<void>("ai_run", { request }),
+  aiCancel: (id: string) => invoke<void>("ai_cancel", { id }),
   gamepads: () => invoke<string[]>("gamepads"),
   platformInfo: () => invoke<{ os: string; gnomeWayland: boolean }>("platform_info"),
 };

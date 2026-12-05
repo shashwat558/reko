@@ -10,6 +10,9 @@
   import Inspector from "./main/Inspector.svelte";
   import HotkeysDialog from "./main/HotkeysDialog.svelte";
   import RemoteDialog from "./main/RemoteDialog.svelte";
+  import RehearsalsDialog from "./main/RehearsalsDialog.svelte";
+  import AiDialog from "./main/AiDialog.svelte";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
 
   const win = getCurrentWindow();
 
@@ -22,6 +25,11 @@
   let confirmDelete = $state(false);
   let showHotkeys = $state(false);
   let showRemote = $state(false);
+  let showRehearsals = $state(false);
+  let ai = $state<{ start: number; end: number } | null>(null);
+  let undo = $state<{ title: string; body: string; id: string } | null>(null);
+  let dropping = $state(false);
+  let takeCount = $state(0);
   let prompterOpen = $state(false);
   let toast = $state("");
   let titleInput: HTMLInputElement | undefined = $state();
@@ -35,10 +43,47 @@
   const words = $derived(spokenWordCount(body));
   const readTime = $derived((words / Math.max(40, settings.wpm)) * 60);
 
-  function say(msg: string) {
+  function say(msg: string, ms = 3200) {
     toast = msg;
-    setTimeout(() => toast === msg && (toast = ""), 3200);
+    if (!msg.startsWith("Rewrote")) undo = null;
+    setTimeout(() => {
+      if (toast === msg) {
+        toast = "";
+        undo = null;
+      }
+    }, ms);
   }
+
+  function openAi() {
+    showRehearsals = false;
+    ai = { start: editor?.selectionStart ?? 0, end: editor?.selectionEnd ?? 0 };
+  }
+
+  function applyAi(next: string, label: string) {
+    if (!selected) return;
+    const prev = { id: selected, title, body };
+    body = next;
+    edited();
+    ai = null;
+    say(`Rewrote: ${label}`, 8000);
+    undo = prev;
+  }
+
+  function undoAi() {
+    if (!undo || undo.id !== selected) return;
+    body = undo.body;
+    edited();
+    undo = null;
+    toast = "";
+  }
+
+  async function countTakes() {
+    takeCount = selected ? (await api.listRehearsals(selected)).length : 0;
+  }
+  $effect(() => {
+    selected;
+    countTakes();
+  });
 
   async function refresh() {
     scripts = await api.listScripts();
@@ -131,20 +176,29 @@
     }
   }
 
+  let importExts: string[] = ["txt", "md", "markdown", "text", "docx", "odt", "pdf"];
+
+  async function importPath(path: string) {
+    try {
+      const doc = await api.importFile(path);
+      await newScript(doc.title, doc.body);
+      say(`Imported ${doc.title}`);
+    } catch (e) {
+      say(`Couldn't import: ${e}`, 6000);
+    }
+  }
+
   async function importFile() {
     const path = await openDialog({
       multiple: false,
-      filters: [{ name: "Text", extensions: ["txt", "md", "markdown", "text"] }],
+      filters: [
+        { name: "Scripts and documents", extensions: importExts },
+        { name: "Word", extensions: ["docx"] },
+        { name: "PDF", extensions: ["pdf"] },
+      ],
     });
     if (!path || Array.isArray(path)) return;
-    try {
-      const text = await api.readTextFile(path);
-      const name = path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, "");
-      await newScript(name, text);
-      say(`Imported ${name}`);
-    } catch (e) {
-      say(`Couldn't import: ${e}`);
-    }
+    await importPath(path);
   }
 
   async function exportFile() {
@@ -176,6 +230,9 @@
     } else if (mod && e.key.toLowerCase() === "n") {
       e.preventDefault();
       newScript();
+    } else if (mod && e.key.toLowerCase() === "k" && selected) {
+      e.preventDefault();
+      openAi();
     } else if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();
       flush();
@@ -199,13 +256,38 @@
       else if (scripts.length) await select(scripts[0].id);
       prompterOpen = await api.prompterOpen();
     })();
+    api.importExtensions().then((e) => (importExts = e));
     const un = listen("reko:prompter-closed", () => (prompterOpen = false));
+    const unTakes = listen<string>("reko:rehearsal-saved", (e) => e.payload === selected && countTakes());
+    // Drop documents onto the window to import them.
+    const unDrop = getCurrentWebview().onDragDropEvent(async (e) => {
+      const p = e.payload;
+      if (p.type === "enter" || p.type === "over") dropping = true;
+      else if (p.type === "leave") dropping = false;
+      else if (p.type === "drop") {
+        dropping = false;
+        const files = p.paths.filter((f) => importExts.includes(f.split(".").pop()?.toLowerCase() ?? ""));
+        if (!files.length) return say("Reko can import .txt, .md, .docx, .odt and .pdf files");
+        for (const f of files) await importPath(f);
+      }
+    });
     const unRemote = listen("reko:show-remote", () => (showRemote = true));
+    const unMain = listen<string>("reko:main-action", (e) => {
+      if (!selected) return;
+      if (e.payload === "rehearsals") {
+        ai = null;
+        showRehearsals = true;
+      }
+      else if (e.payload === "rewrite") openAi();
+    });
     const onBlur = () => flush();
     window.addEventListener("blur", onBlur);
     return () => {
       un.then((f) => f());
       unRemote.then((f) => f());
+      unTakes.then((f) => f());
+      unMain.then((f) => f());
+      unDrop.then((f) => f());
       window.removeEventListener("blur", onBlur);
     };
   });
@@ -263,6 +345,10 @@
             {#if saving === "pending"}Saving…{:else if saving === "saved"}Saved{:else if saving === "error"}Not saved{/if}
           </span>
           <span class="grow"></span>
+          <button class="btn ghost" title="Rewrite with Claude (Ctrl+K)" onclick={openAi}><Icon name="pen" size={14} /> Rewrite</button>
+          <button class="btn ghost" title="Rehearsal stats" onclick={() => (showRehearsals = true)}>
+            <Icon name="chart" size={14} />{takeCount ? ` ${takeCount}` : ""}
+          </button>
           <button class="btn ghost icon" title="Export" onclick={exportFile}><Icon name="download" size={15} /></button>
           <button class="btn ghost" class:danger={confirmDelete} onclick={remove}>
             <Icon name="trash" size={14} />{confirmDelete ? "Click again to delete" : ""}
@@ -304,7 +390,19 @@
   </div>
 
   {#if toast}
-    <div class="toast">{toast}</div>
+    <div class="toast">
+      {toast}
+      {#if undo}<button class="undo" onclick={undoAi}>Undo</button>{/if}
+    </div>
+  {/if}
+  {#if dropping}
+    <div class="drop"><div>Drop to import<span>.txt .md .docx .odt .pdf</span></div></div>
+  {/if}
+  {#if showRehearsals && selected}
+    <RehearsalsDialog scriptId={selected} {title} onClose={() => (showRehearsals = false)} />
+  {/if}
+  {#if ai && selected}
+    <AiDialog {body} selStart={ai.start} selEnd={ai.end} onApply={applyAi} onClose={() => (ai = null)} />
   {/if}
   {#if showRemote}
     <RemoteDialog onClose={() => (showRemote = false)} />
@@ -563,5 +661,42 @@
     font-weight: 500;
     animation: enter 0.18s var(--ease);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .undo {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+    padding: 0;
+  }
+  .drop {
+    position: fixed;
+    inset: 10px;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--line-strong);
+    border-radius: 12px;
+    background: rgb(0 0 0 / 0.5);
+    z-index: 30;
+    pointer-events: none;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .drop div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .drop span {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--ink-2);
   }
 </style>

@@ -33,6 +33,7 @@ export interface PrompterSettings {
   highlightWord: boolean;
   showHeard: boolean;
   dockTop: boolean;
+  aiModel: string;
 }
 
 export const DEFAULTS: PrompterSettings = {
@@ -63,6 +64,7 @@ export const DEFAULTS: PrompterSettings = {
   highlightWord: true,
   showHeard: false,
   dockTop: false,
+  aiModel: "claude-opus-5-5",
 };
 
 export const FONTS: Record<PrompterSettings["font"], { label: string; stack: string }> = {
