@@ -213,7 +213,7 @@
               <button class="btn ghost" onclick={removeKey}>Remove</button>
             </div>
           {/if}
-          <div class="row">
+          <div class="keyrow">
             <input
               type="password"
               placeholder={key?.set ? "Paste a new key to replace it" : "sk-ant-…"}
@@ -378,11 +378,11 @@
   .field > span {
     font-weight: 500;
   }
-  .row {
+  .keyrow {
     display: flex;
     gap: 8px;
   }
-  .row input {
+  .keyrow input {
     flex: 1;
     margin: 0;
     min-width: 0;

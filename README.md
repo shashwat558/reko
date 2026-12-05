@@ -1,89 +1,380 @@
+<div align="center">
+
 # Reko
 
-A free, open-source teleprompter for Linux, macOS and Windows. It floats above your other windows, sits right under your webcam, and runs fully offline.
+**A free, open-source teleprompter that follows your voice.**
+
+It floats over your other windows, sits right under your webcam, and runs entirely on your computer.<br>
+For Linux, macOS and Windows.
+
+[![CI](https://github.com/shashwat558/reko/actions/workflows/ci.yml/badge.svg)](https://github.com/shashwat558/reko/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-555)
+
+<img src="docs/screenshots/main.png" alt="Reko's main window: a script library on the left, the script editor in the middle, and prompter settings on the right" width="860">
+
+</div>
+
+## Why Reko
+
+The things that make a teleprompter pleasant to use, like scrolling that follows your voice, a phone remote, and staying hidden in screen shares, are usually locked behind a subscription. Reko does all of that for free, without an account, and without sending your voice or your scripts anywhere.
+
+- **It listens, it doesn't upload.** Speech recognition runs on your own CPU. After a one-time model download, voice follow works with no internet at all.
+- **It stays out of the way.** The prompter is a small, see-through strip that stays on top of every window and parks right under your camera, so your eyes stay near the lens.
+- **It's yours.** MIT licensed, no telemetry, scripts stored in a single file on your disk.
+
+<p align="center">
+  <img src="docs/screenshots/prompter.png" alt="The prompter mid-scroll: large text, an amber reading-line marker on the left, and lines already read dimmed" width="640">
+</p>
+
+## Contents
+
+- [Features](#features)
+- [Install](#install)
+- [Getting started](#getting-started)
+- [Scroll modes](#scroll-modes)
+- [Writing scripts](#writing-scripts)
+- [Controls](#controls)
+- [Phone remote](#phone-remote)
+- [Rehearsal stats](#rehearsal-stats)
+- [Rewrite with Claude](#rewrite-with-claude)
+- [Voice languages](#voice-languages)
+- [Platform support](#platform-support)
+- [Privacy](#privacy)
+- [Troubleshooting](#troubleshooting)
+- [Building from source](#building-from-source)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
 
 ## Features
 
-- **Voice follow.** Scrolls as you speak, word by word, and pauses when you pause. Handles ad-libs, misheard words, skipped sentences and jumping back. Speech recognition runs on your computer: no internet, no account.
-- **Sound mode.** Scrolls only while you're talking. Works in any language.
-- **Voice commands.** Say "go back", "go next" or "go to the top".
-- **Floating prompter.** Stays on top of every window. Drag it anywhere, resize it, or snap it under the camera with one click.
-- **Lock mode.** Clicks pass through the prompter to the app behind it.
-- **Smooth scrolling.** Constant speed with eased starts and stops, a countdown, and fine speed control.
-- **Reading line.** A marker plus dimming of text you've already read.
-- **Script markup.** `# sections`, `**emphasis**`, `[notes to self]`, `[pause]` stops, `---` dividers.
-- **Jump around.** Scroll by hand, click any word to read from there, jump back or forward a few lines.
-- **Mirror mode.** Flip horizontally or vertically for beam-splitter glass rigs.
-- **Full-screen mode** on any display. Each display remembers where you put the prompter.
-- **Dock to the top edge.** Sits flush under the camera. On MacBooks it sits over the menu bar and wraps around the notch.
-- **Hidden from screen sharing** on Windows (Zoom, Teams, Meet, OBS and recordings don't see it). On macOS most apps can't see it, but some apps on macOS 15 and later still can, so share a single window to be safe. Linux has no way to hide a window from capture.
-- **Floats over full-screen apps** on macOS, on every Space.
-- **Phone remote.** Scan a QR code and your phone becomes a remote, showing the script in step with the prompter. No app to install. It works on your local network only, and the link carries a private code.
-- **Game controllers** as remotes: Xbox, PlayStation, Switch Pro, 8BitDo.
-- **Global shortcuts** that work while another app is focused, plus Bluetooth presentation clickers (Page Up / Page Down).
-- **Script library.** Search and autosave. Import Word (`.docx`), OpenDocument (`.odt`), PDF, `.txt` and `.md`, by button or by dropping files on the window. Headings and bold carry over from Word.
-- **Rehearsal stats.** Every take is recorded: time, pace against your target, how much you covered, which passages you skipped, and how often you went back. Voice mode charts your real speaking pace over the take.
-- **Rewrite with Claude** (optional, uses your own Anthropic API key): make it sound spoken, tighten, fit to a time, simplify, fix typos, add sections and pauses, write a script from notes, or give your own instruction. Works on the whole script or just the selection, streams in, and Undo puts it back. The key is kept in your system keychain, and text goes to Anthropic only when you run a rewrite.
-- **Your data stays on your machine.** No account, no telemetry. Data lives in `~/.local/share/reko/` on Linux.
+**Reading**
+- Smooth scrolling with eased starts and stops, a countdown, and fine speed control
+- A reading line, with text you've already read dimmed so your place is obvious
+- Click any word to read from there; scroll by hand at any time
+- Mirror horizontally or vertically for beam-splitter glass rigs
+- Full screen on any display, with the prompter's position remembered for each display
+- Lock mode, so clicks pass through the prompter to the app behind it
 
-## Roadmap
+**Following you**
+- **Voice follow:** scrolls word by word as you speak and waits when you pause. It copes with ad-libs, misheard words, skipped sentences and going back
+- **Sound mode:** scrolls only while you're talking, in any language, with no speech model needed
+- **Voice commands:** "go back", "go next", "go to the top", "go to the end"
 
-1. ~~Core prompter~~
-2. ~~Voice follow, sound mode, voice commands~~
-3. ~~Hidden from screen sharing, top-edge and notch docking, phone remote, game controllers~~
-4. ~~`.docx` / `.pdf` import, rehearsal stats, AI rewrite with your own API key~~
-5. Camera recording with the script on screen, signed installers, auto-update
+**On camera**
+- Snap under the camera with one click, or dock flush to the top edge of the screen. On MacBooks the docked prompter wraps around the notch
+- Hidden from screen sharing and recordings on Windows, and from most capture apps on macOS (see [Platform support](#platform-support))
+- Shows on every desktop or workspace, and on macOS it also floats over full-screen apps
 
-## Shortcuts
+**Control**
+- Global shortcuts that work while another app is focused
+- Bluetooth presentation clickers (Page Up / Page Down)
+- [Phone remote](#phone-remote): scan a QR code and your phone becomes a remote, with nothing to install
+- Game controllers: Xbox, PlayStation, Switch Pro, 8BitDo and others
 
-| Anywhere | |
+**Writing and practice**
+- Script library with search and autosave
+- Import Word (`.docx`), OpenDocument (`.odt`), PDF, Markdown and text files, with a button or by dropping them on the window
+- Simple [markup](#writing-scripts) for sections, emphasis, notes and pauses
+- [Rehearsal stats](#rehearsal-stats): time, pace, coverage and skipped passages for every take
+- Optional [rewriting with Claude](#rewrite-with-claude) using your own API key
+
+## Install
+
+Reko doesn't have release builds yet. Signed installers (`.deb`, `.rpm`, AppImage, `.dmg`, `.msi`) and auto-update are the next milestone. Until then, [build it from source](#building-from-source); it takes a few minutes.
+
+## Getting started
+
+1. **Write or import a script.** Paste text into the editor, click **Import**, or drop a document onto the window.
+2. **Pick a scroll mode** in the panel on the right: Constant, Voice, or Sound.
+3. **Press Ctrl+Enter** (or **Start prompter**). The prompter opens under your camera.
+4. **Press Space** to start. Drag the prompter wherever you like, and resize it from any edge.
+5. **Use the shortcuts** to control it while you're in another app, such as your recorder or video call.
+
+The first time you choose Voice mode, Reko downloads the speech model for your language (about 120 MB for English). After that it works offline.
+
+## Scroll modes
+
+| Mode | What it does | Best for |
+|---|---|---|
+| **Constant** | Scrolls at a speed you set, with a countdown | Practised reads, fixed-length recordings |
+| **Voice** | Listens and keeps the line you're reading on the reading line | Natural delivery, ad-libbing, live talks |
+| **Sound** | Scrolls while it hears you talking and stops when you stop | Any language, or slower computers |
+
+Switch modes in the app, from the prompter's toolbar, or with **Ctrl+Alt+M**.
+
+## Writing scripts
+
+Reko understands a few bits of Markdown-style markup:
+
+| Write | You get |
+|---|---|
+| `# Opening` | A section marker, shown small, so you always know where you are |
+| `**really**` | Emphasised words |
+| `[smile]` | A note to yourself, shown dimmed. Voice follow doesn't wait for you to say it |
+| `[pause]` on its own line | Scrolling stops there until you continue (constant and sound modes) |
+| `---` | A divider |
+
+Imported Word documents keep their headings and bold. PDFs come in as clean paragraphs, with broken lines joined and page numbers removed.
+
+## Controls
+
+### Shortcuts that work anywhere
+
+| Keys | Action |
 |---|---|
 | Ctrl+Alt+Space | Play / pause |
 | Ctrl+Alt+= / Ctrl+Alt+− | Faster / slower |
 | Ctrl+Alt+PgUp / PgDn | Jump back / forward |
 | Ctrl+Alt+Home | Back to start |
-| Ctrl+Alt+H | Show / hide prompter |
-| Ctrl+Alt+L | Lock / unlock prompter |
-| Ctrl+Alt+M | Switch scroll mode (constant / voice / sound) |
+| Ctrl+Alt+H | Show / hide the prompter |
+| Ctrl+Alt+L | Lock / unlock the prompter |
+| Ctrl+Alt+M | Switch scroll mode |
 
-Game controller: A plays or pauses, the d-pad changes speed (up and down) or jumps (left and right), LB and RB jump, B goes back to the start, Y shows or hides the prompter, and Select switches mode.
+Change them under the keyboard icon in the title bar. On GNOME on Wayland, apps can't listen for keys in the background, so Reko can add them as GNOME custom shortcuts for you. Turn that on in the same dialog.
 
-Change them in the app under the keyboard icon. In the prompter window itself: Space, ↑ ↓, ← →, Home, + −, M (mirror), F (full screen), L (lock).
+### In the prompter window
 
-On **GNOME Wayland**, apps can't listen for keys in the background, so Reko adds these as GNOME custom shortcuts. Turn that on from the Shortcuts dialog. Each shortcut runs `reko --action <name>`, which you can also use from scripts.
+| Keys | Action |
+|---|---|
+| Space, Enter, B, . | Play / pause (some presentation clickers send B or .) |
+| ↑ / ↓ | Faster / slower |
+| ← / →, Page Up / Page Down | Jump back / forward |
+| Home / End | Start / end |
+| + / − | Bigger / smaller text |
+| M | Mirror |
+| F | Full screen |
+| L | Lock (unlock with Ctrl+Alt+L, since clicks pass through) |
+| Esc | Leave full screen, or pause |
+
+### In the editor
+
+Ctrl+Enter starts the prompter, Ctrl+N makes a new script, Ctrl+S saves (it also saves as you type), and Ctrl+K opens Rewrite.
+
+### Game controller
+
+| Button | Action |
+|---|---|
+| A / Cross, Start | Play / pause |
+| D-pad up / down | Faster / slower |
+| D-pad left / right, LB / RB | Jump back / forward |
+| B / Circle | Back to start |
+| Y / Triangle | Show / hide the prompter |
+| Select / Back | Switch scroll mode |
+
+### From scripts
+
+Every shortcut is also a command: `reko --action toggle` (or `faster`, `slower`, `back`, `forward`, `restart`, `visibility`, `lock`, `mode`, `dock`). Use them from a Stream Deck, a window manager binding, or any script.
+
+## Phone remote
+
+<img align="right" src="docs/screenshots/phone.png" alt="The phone remote: the script in step with the prompter, with big play, jump, speed and text-size controls" width="260">
+
+Click the phone icon in the title bar and scan the QR code. Your phone's browser opens a remote, with nothing to install.
+
+- Play and pause, jump, change speed and text size, switch mode, mirror
+- The script scrolls on your phone in step with the prompter. Tap a line to jump there
+
+The remote only works on your local network, and the link carries a private code, so other people on the same Wi-Fi can't take control. The phone and computer need to be on the same network.
+
+<br clear="right">
+
+## Rehearsal stats
+
+Every time you run through a script, Reko records the take. Click the chart icon above the editor to see:
+
+- **Time**, and whether you read to the end
+- **Pace**: your real speaking pace in voice mode (charted over the take), compared with your target
+- **Coverage**: how much of the script you actually read
+- **Skipped passages**, quoted, so you can see exactly what you missed
+- How often you went back
+
+<p align="center">
+  <img src="docs/screenshots/stats.png" alt="The Rehearsals dialog: a list of takes, with time, pace and coverage for the selected one" width="760">
+</p>
+
+## Rewrite with Claude
+
+Optional. Bring your own [Anthropic API key](https://console.anthropic.com/) and Reko can help edit a script. Select a passage first to change only that part, or leave nothing selected to work on the whole script.
+
+| Task | What it does |
+|---|---|
+| Make it sound spoken | Shorter sentences, everyday words, a natural rhythm |
+| Tighten | Cuts filler and repetition, about a third shorter |
+| Fit to a time | Shortens or expands to fill a time slot at your pace |
+| Simplify | Plain words, one idea per sentence |
+| Fix typos and grammar | Corrections only, no rewording |
+| Add sections, stress and pauses | Adds `#` headings, `**bold**` and `[pause]` |
+| Write from notes | Turns bullet points into a script, without inventing facts |
+| Your own instruction | Anything else you ask for |
+
+The result streams into a preview. Nothing changes until you click **Replace**, and **Undo** puts the original back.
+
+- **Your key** is stored in your system keychain (macOS Keychain, Windows Credential Manager, or a Secret Service keyring such as GNOME Keyring or KWallet), with a private file as a fallback where no keychain is running. The key never reaches the app's interface.
+- **Your text** goes to Anthropic only when you click Rewrite, and nowhere else.
+- **Models:** Claude Opus 5.5 by default for the best writing; Claude Sonnet 5.5 and Claude Haiku 5.5 are faster and cheaper. A typical script costs a few cents.
+
+<p align="center">
+  <img src="docs/screenshots/ai.png" alt="The Rewrite dialog listing the eight rewrite tasks" width="760">
+</p>
 
 ## Voice languages
 
-Pick a language in the app under Scroll mode → Voice. Reko downloads it once and then works offline. Models run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
+Pick a language under Scroll mode → Voice. Each model downloads once and then works offline. Models run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
 
 | Language | Model | Size | License |
 |---|---|---|---|
-| English | Zipformer 20M | 121 MB | Apache-2.0 |
+| English (default) | Zipformer 20M | 121 MB | Apache-2.0 |
 | English, most accurate (needs a fast CPU) | NVIDIA NeMo FastConformer 80 ms | 98 MB | CC-BY-4.0 |
 | Spanish, French, German | Kroko ASR by Banafo | 54–118 MB | CC-BY-SA |
 | Russian, Bengali | Vosk by Alpha Cephei | 22–83 MB | Apache-2.0 |
 | Chinese, Korean | Zipformer | 70–398 MB | Apache-2.0 |
 | Arabic, Indonesian, Japanese, Russian, Thai, Vietnamese, Chinese + English | Zipformer | 247 MB | Apache-2.0 |
 
-Sound mode uses Silero VAD (MIT). Models are stored in `~/.local/share/reko/models/`.
+Sound mode works in every language. It uses the Silero voice detector (MIT, 2 MB), plus a noise-floor tracker that copes with noisy microphones.
 
-Command-line checks: `reko --install-model <id>`, `reko --voice-test <id> <file.wav> "script text"`, `reko --mic-test [seconds]` (live mic level and talking/quiet decisions), `reko --gate-test <16kHz.wav>`, `reko --import-test <file>` (shows what importing a document produces), `ANTHROPIC_API_KEY=… reko --ai <task> <file> [model]` (runs a rewrite in the terminal).
+## Platform support
 
-## Linux notes
+| | Linux | macOS | Windows |
+|---|:-:|:-:|:-:|
+| Floating prompter, always on top | ✓ | ✓ | ✓ |
+| Voice follow, sound mode | ✓ | ✓ | ✓ |
+| Global shortcuts | ✓ ¹ | ✓ | ✓ |
+| Hidden from screen sharing | ✗ ² | Partly ³ | ✓ |
+| Floats over full-screen apps | — | ✓ | — |
+| Dock around the camera notch | — | ✓ | — |
+| Phone remote, controllers, clickers | ✓ | ✓ | ✓ |
 
-- Reko runs through XWayland on Wayland sessions so the prompter can stay on top. Set `REKO_NATIVE_WAYLAND=1` to opt out.
-- GNOME keeps windows below its top bar, so a docked prompter sits just under it.
-- Controllers need read access to `/dev/input` (the default on most desktops).
-- Linux has no way to hide one window from screen sharing. Put the prompter on a screen you don't share, or hide it with Ctrl+Alt+H.
+1. On GNOME on Wayland, through GNOME custom shortcuts (one click to set up).
+2. Linux has no way to hide one window from capture. Share a single window or another screen, or hide the prompter with Ctrl+Alt+H.
+3. Hidden from most apps, but on macOS 15 and later some apps that use ScreenCaptureKit can still see it. Share a single window to be safe.
 
-## Build
+Reko is developed and tested day to day on Ubuntu. The macOS and Windows builds compile and pass the tests in CI on every change. Reports from real Macs and Windows PCs are very welcome.
 
-Requires Rust, Node 20+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+## Privacy
+
+- No account, no telemetry, no analytics.
+- Speech recognition runs locally. Audio never leaves your computer.
+- Scripts, settings and rehearsal stats live in one SQLite file:
+  - Linux: `~/.local/share/reko/`
+  - macOS: `~/Library/Application Support/reko/`
+  - Windows: `%APPDATA%\reko\`
+- Network access happens only when you download a speech model (from GitHub), use the phone remote (your local network only), or run a rewrite (Anthropic, with your key).
+
+## Troubleshooting
+
+<details>
+<summary><b>Voice mode doesn't follow me</b></summary>
+
+Check the microphone choice under Scroll mode → Voice, and watch the level meter in the prompter's toolbar while you talk. Make sure the language matches the script. On a slower computer, use the default English model rather than the "most accurate" one, or use Sound mode.
+</details>
+
+<details>
+<summary><b>Global shortcuts don't work on Linux</b></summary>
+
+On GNOME on Wayland, open the Shortcuts dialog (keyboard icon) and click <b>Add to GNOME</b>. Other desktops work directly. If a shortcut is already used by your desktop, pick a different one in the same dialog.
+</details>
+
+<details>
+<summary><b>My phone can't connect to the remote</b></summary>
+
+The phone and the computer must be on the same network, and guest Wi-Fi networks often block devices from reaching each other. A firewall may also block port 7789 (Reko picks another port if that one is busy). Allow it, or try another network.
+</details>
+
+<details>
+<summary><b>The prompter shows up in my screen share</b></summary>
+
+On Linux, no app can prevent that, so share a single window instead of the whole screen. On macOS 15 and later, some apps ignore the setting, and the same advice applies. On Windows, check that <b>Hide from screen sharing</b> is on in the inspector.
+</details>
+
+<details>
+<summary><b>The prompter doesn't stay on top on Wayland</b></summary>
+
+Reko runs through XWayland so it can stay on top. If you set <code>REKO_NATIVE_WAYLAND=1</code>, staying on top depends on your compositor.
+</details>
+
+## Building from source
+
+You need [Rust](https://rustup.rs/), Node 20 or newer, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. On Debian or Ubuntu:
 
 ```sh
-npm install
-npm run tauri dev      # run
-npm run tauri build    # installers: .deb/.rpm/AppImage, .dmg, .msi
+sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+  libasound2-dev libudev-dev libssl-dev build-essential
 ```
 
-MIT licensed.
+Then:
+
+```sh
+git clone https://github.com/shashwat558/reko.git
+cd reko
+npm install
+npm run tauri dev      # run it
+npm run tauri build    # build installers: .deb/.rpm/AppImage, .dmg, .msi
+```
+
+### How it's built
+
+| Part | Technology |
+|---|---|
+| App shell | [Tauri 2](https://tauri.app/) (Rust) |
+| Interface | Svelte 5 and TypeScript |
+| Speech recognition | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) streaming models, Silero VAD |
+| Audio | cpal |
+| Storage | SQLite |
+| Phone remote | axum web server with WebSockets |
+| Controllers | gilrs |
+
+```
+src/                    Interface (Svelte)
+  windows/Main.svelte     Library, editor, inspector
+  windows/Prompter.svelte The prompter
+  lib/                    Script parsing, settings, rehearsal tracking
+src-tauri/src/          Rust
+  voice.rs                Microphone, speech recognition, sound gate
+  follow.rs               Matching what you say to the script
+  prompter.rs             Prompter window: placement, docking, capture hiding
+  remote.rs, remote.html  Phone remote
+  import.rs               .docx / .odt / .pdf import
+  ai.rs                   Claude rewrites
+  hotkeys.rs              Global shortcuts, GNOME integration
+```
+
+### Checks
+
+```sh
+npm run check                   # type-check the interface
+cd src-tauri && cargo test      # Rust tests (script follower, import, sound gate, …)
+```
+
+Command-line tools for testing without the interface:
+
+| Command | What it does |
+|---|---|
+| `reko --voice-test <model> <file.wav> "script"` | Runs voice follow on a recording and prints where it thinks you are |
+| `reko --mic-test [seconds]` | Shows your mic level and the talking/quiet decisions live |
+| `reko --install-model <id>` | Downloads a speech model |
+| `reko --import-test <file>` | Shows what importing a document produces |
+| `ANTHROPIC_API_KEY=… reko --ai <task> <file> [model]` | Runs a rewrite in the terminal |
+
+## Roadmap
+
+- [x] Core prompter: library, editor, floating prompter, shortcuts, mirror
+- [x] Voice follow, sound mode, voice commands
+- [x] Hidden from screen sharing, top-edge and notch docking, phone remote, game controllers
+- [x] Document import, rehearsal stats, rewriting with Claude
+- [ ] Record yourself on camera with the script on screen
+- [ ] Signed installers and auto-update
+
+## Contributing
+
+Bug reports, feature ideas and pull requests are welcome. It's especially helpful to hear how Reko behaves on macOS, on Windows, and on Linux desktops other than GNOME. When you open an issue, include your OS and version, and the scroll mode you were using.
+
+For code changes, run `npm run check` and `cargo test` before opening a pull request.
+
+## Credits
+
+Speech recognition by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (k2-fsa). Speech models by the Next-gen Kaldi team, NVIDIA NeMo, Banafo (Kroko ASR) and Alpha Cephei (Vosk), under the licenses listed in [Voice languages](#voice-languages). Voice detection by [Silero VAD](https://github.com/snakers4/silero-vad).
+
+## License
+
+[MIT](LICENSE)

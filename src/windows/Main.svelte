@@ -54,8 +54,16 @@
     }, ms);
   }
 
-  function openAi() {
+  /** One dialog at a time. */
+  function closeDialogs() {
     showRehearsals = false;
+    showRemote = false;
+    showHotkeys = false;
+    ai = null;
+  }
+
+  function openAi() {
+    closeDialogs();
     ai = { start: editor?.selectionStart ?? 0, end: editor?.selectionEnd ?? 0 };
   }
 
@@ -271,11 +279,14 @@
         for (const f of files) await importPath(f);
       }
     });
-    const unRemote = listen("reko:show-remote", () => (showRemote = true));
+    const unRemote = listen("reko:show-remote", () => {
+      closeDialogs();
+      showRemote = true;
+    });
     const unMain = listen<string>("reko:main-action", (e) => {
       if (!selected) return;
       if (e.payload === "rehearsals") {
-        ai = null;
+        closeDialogs();
         showRehearsals = true;
       }
       else if (e.payload === "rewrite") openAi();

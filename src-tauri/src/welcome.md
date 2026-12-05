@@ -4,7 +4,7 @@ Hi, and welcome to Reko. This is a sample script, so you can see how everything 
 
 Press space to start and stop scrolling. The up and down arrow keys change the speed. Scroll with your mouse at any time to move through the script by hand.
 
-[Text in square brackets is a note to yourself. It shows up dimmed, and later the voice follower will skip it.]
+[Text in square brackets is a note to yourself. It shows up dimmed, and the voice follower knows not to wait for it.]
 
 # Formatting
 

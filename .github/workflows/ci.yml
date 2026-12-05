@@ -27,6 +27,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libudev-dev libssl-dev
+      # rust-cache keeps sherpa-onnx's build record but not the prebuilt
+      # libraries it downloaded into target/, so make it fetch them again.
+      - name: Refresh sherpa-onnx prebuilt libraries
+        shell: bash
+        run: rm -rf src-tauri/target/*/build/sherpa-onnx-sys-* src-tauri/target/*/.fingerprint/sherpa-onnx-sys-*
       - run: npm ci
       - run: npm run check
       - run: npm run build
