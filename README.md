@@ -94,7 +94,7 @@ Release builds are set up and the first release is on its way; until it's out, [
 |---|---|---|
 | Ubuntu, Debian, Mint, Pop!_OS | `.deb` | No: install the new `.deb` |
 | Fedora, openSUSE | `.rpm` | No: install the new `.rpm` |
-| Any Linux | `.AppImage` (make it executable, then run it) | Yes |
+| Any Linux | `.AppImage` (make it executable, then run it) | Yes, but [can't record yet](#platform-support) |
 | macOS 11+ (Apple Silicon or Intel) | `.dmg` | Yes |
 | Windows 10/11 | `.exe` or `.msi` | Yes |
 
@@ -284,7 +284,7 @@ Sound mode works in every language. It uses the Silero voice detector (MIT, 2 MB
 1. On GNOME on Wayland, through GNOME custom shortcuts (one click to set up).
 2. Linux has no way to hide one window from capture. Share a single window or another screen, or hide the prompter with Ctrl+Alt+H.
 3. Hidden from most apps, but on macOS 15 and later some apps that use ScreenCaptureKit can still see it. Share a single window to be safe.
-4. Needs GStreamer's good and bad plugin sets (the `.deb` and `.rpm` install them; the AppImage carries its own). Reko keeps recording for two seconds after you press Stop, because Linux's web engine damages the very end of the file's audio.
+4. Use the `.deb` or `.rpm` to record: they install GStreamer's good and bad plugin sets. Recording doesn't work in the AppImage yet: its bundled GStreamer clashes with the system's, and takes come out empty. Reko keeps recording for two seconds after you press Stop, because Linux's web engine damages the very end of the file's audio.
 
 Reko is developed and tested day to day on Ubuntu. The macOS and Windows builds compile and pass the tests in CI on every change. Reports from real Macs and Windows PCs are very welcome.
 
