@@ -58,6 +58,19 @@ export interface VoiceStart {
   commands: boolean;
 }
 
+export interface RemoteInfo {
+  running: boolean;
+  url: string | null;
+  qrSvg: string | null;
+  clients: number;
+}
+
+export interface DockInfo {
+  docked: boolean;
+  notchWidth: number;
+  notchHeight: number;
+}
+
 export const api = {
   listScripts: () => invoke<ScriptMeta[]>("list_scripts"),
   getScript: (id: string) => invoke<Script | null>("get_script", { id }),
@@ -89,5 +102,12 @@ export const api = {
   startVoice: (opts: VoiceStart) => invoke<void>("start_voice", { opts }),
   stopVoice: () => invoke<void>("stop_voice"),
   voiceSetWord: (word: number) => invoke<void>("voice_set_word", { word }),
+  captureInfo: () => invoke<{ support: "full" | "partial" | "none"; enabled: boolean }>("capture_info"),
+  setCaptureProtection: (enabled: boolean) => invoke<void>("set_capture_protection", { enabled }),
+  dockTop: (enabled: boolean) => invoke<DockInfo>("dock_top", { enabled }),
+  remoteStart: () => invoke<RemoteInfo>("remote_start"),
+  remoteStop: () => invoke<void>("remote_stop"),
+  remoteInfo: () => invoke<RemoteInfo>("remote_info"),
+  gamepads: () => invoke<string[]>("gamepads"),
   platformInfo: () => invoke<{ os: string; gnomeWayland: boolean }>("platform_info"),
 };

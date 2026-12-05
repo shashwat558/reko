@@ -30,10 +30,20 @@ env_logger = "0.11"
 parking_lot = "0.12"
 sherpa-onnx = "2.0.3"
 cpal = "0.18"
-ureq = "3"
+ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
 bzip2 = "0.6"
 tar = "0.4"
 crossbeam-channel = "0.5"
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["net", "sync", "rt-multi-thread", "macros", "time"] }
+futures-util = "0.3"
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+gilrs = "0.11"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSScreen", "NSResponder", "NSGraphics"] }
 
 [profile.release]
 lto = true

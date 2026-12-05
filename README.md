@@ -14,7 +14,12 @@ A free, open-source teleprompter for Linux, macOS and Windows. It floats above y
 - **Script markup.** `# sections`, `**emphasis**`, `[notes to self]`, `[pause]` stops, `---` dividers.
 - **Jump around.** Scroll by hand, click any word to read from there, jump back or forward a few lines.
 - **Mirror mode.** Flip horizontally or vertically for beam-splitter glass rigs.
-- **Full-screen mode** on any display.
+- **Full-screen mode** on any display. Each display remembers where you put the prompter.
+- **Dock to the top edge.** Sits flush under the camera. On MacBooks it sits over the menu bar and wraps around the notch.
+- **Hidden from screen sharing** on Windows (Zoom, Teams, Meet, OBS and recordings don't see it). On macOS most apps can't see it, but some apps on macOS 15 and later still can, so share a single window to be safe. Linux has no way to hide a window from capture.
+- **Floats over full-screen apps** on macOS, on every Space.
+- **Phone remote.** Scan a QR code and your phone becomes a remote, showing the script in step with the prompter. No app to install. It works on your local network only, and the link carries a private code.
+- **Game controllers** as remotes: Xbox, PlayStation, Switch Pro, 8BitDo.
 - **Global shortcuts** that work while another app is focused, plus Bluetooth presentation clickers (Page Up / Page Down).
 - **Script library.** Search, autosave, and import/export of `.txt` and `.md`.
 - **Your data stays on your machine.** No account, no telemetry. Data lives in `~/.local/share/reko/` on Linux.
@@ -23,7 +28,7 @@ A free, open-source teleprompter for Linux, macOS and Windows. It floats above y
 
 1. ~~Core prompter~~
 2. ~~Voice follow, sound mode, voice commands~~
-3. Hidden from screen sharing (macOS, Windows), notch placement, phone remote over Wi-Fi
+3. ~~Hidden from screen sharing, top-edge and notch docking, phone remote, game controllers~~
 4. `.docx` / `.pdf` import, rehearsal stats (pace, skipped lines), optional AI rewrite with your own API key
 5. Camera recording with the script on screen, signed installers, auto-update
 
@@ -38,6 +43,8 @@ A free, open-source teleprompter for Linux, macOS and Windows. It floats above y
 | Ctrl+Alt+H | Show / hide prompter |
 | Ctrl+Alt+L | Lock / unlock prompter |
 | Ctrl+Alt+M | Switch scroll mode (constant / voice / sound) |
+
+Game controller: A plays or pauses, the d-pad changes speed (up and down) or jumps (left and right), LB and RB jump, B goes back to the start, Y shows or hides the prompter, and Select switches mode.
 
 Change them in the app under the keyboard icon. In the prompter window itself: Space, ↑ ↓, ← →, Home, + −, M (mirror), F (full screen), L (lock).
 
@@ -63,6 +70,8 @@ Command-line checks: `reko --install-model <id>`, `reko --voice-test <id> <file.
 ## Linux notes
 
 - Reko runs through XWayland on Wayland sessions so the prompter can stay on top. Set `REKO_NATIVE_WAYLAND=1` to opt out.
+- GNOME keeps windows below its top bar, so a docked prompter sits just under it.
+- Controllers need read access to `/dev/input` (the default on most desktops).
 - Linux has no way to hide one window from screen sharing. Put the prompter on a screen you don't share, or hide it with Ctrl+Alt+H.
 
 ## Build

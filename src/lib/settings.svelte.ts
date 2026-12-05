@@ -32,6 +32,7 @@ export interface PrompterSettings {
   voiceCommands: boolean;
   highlightWord: boolean;
   showHeard: boolean;
+  dockTop: boolean;
 }
 
 export const DEFAULTS: PrompterSettings = {
@@ -61,6 +62,7 @@ export const DEFAULTS: PrompterSettings = {
   voiceCommands: true,
   highlightWord: true,
   showHeard: false,
+  dockTop: false,
 };
 
 export const FONTS: Record<PrompterSettings["font"], { label: string; stack: string }> = {

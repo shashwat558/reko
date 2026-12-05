@@ -1,7 +1,11 @@
 mod follow;
+mod gamepad;
 mod hotkeys;
+#[cfg(target_os = "macos")]
+mod macos;
 mod models;
 mod prompter;
+mod remote;
 mod state;
 mod store;
 mod voice;
@@ -26,6 +30,10 @@ pub fn dispatch(app: &AppHandle, action: &str) {
         "lock" => prompter::toggle_locked(app),
         "close" => prompter::close(app),
         "show-main" => show_main(app),
+        "remote" => {
+            show_main(app);
+            let _ = app.emit_to("main", "reko:show-remote", ());
+        }
         _ => {
             if prompter::window(app).is_none() {
                 if action == "toggle" {
@@ -244,6 +252,50 @@ fn voice_set_word(state: tauri::State<AppState>, word: usize) {
 }
 
 #[tauri::command]
+fn capture_info(app: AppHandle) -> serde_json::Value {
+    serde_json::json!({ "support": prompter::capture_support(), "enabled": prompter::capture_protection(&app) })
+}
+
+#[tauri::command]
+fn set_capture_protection(app: AppHandle, enabled: bool) -> CmdResult<()> {
+    prompter::set_capture_protection(&app, enabled).map_err(err)
+}
+
+// Async so the macOS notch lookup can hop to the main thread without blocking it.
+#[tauri::command]
+async fn dock_top(app: AppHandle, enabled: bool) -> CmdResult<prompter::DockInfo> {
+    prompter::dock_top(&app, enabled).map_err(err)
+}
+
+#[tauri::command]
+async fn remote_start(app: AppHandle) -> CmdResult<remote::RemoteInfo> {
+    if let Some(r) = app.state::<AppState>().remote.lock().as_ref() {
+        return Ok(r.info());
+    }
+    let r = remote::start(app.clone()).await.map_err(err)?;
+    let info = r.info();
+    *app.state::<AppState>().remote.lock() = Some(r);
+    Ok(info)
+}
+
+#[tauri::command]
+fn remote_stop(app: AppHandle) {
+    if let Some(r) = app.state::<AppState>().remote.lock().take() {
+        r.stop(&app);
+    }
+}
+
+#[tauri::command]
+fn remote_info(state: tauri::State<AppState>) -> remote::RemoteInfo {
+    state.remote.lock().as_ref().map(|r| r.info()).unwrap_or(remote::RemoteInfo { running: false, url: None, qr_svg: None, clients: 0 })
+}
+
+#[tauri::command]
+fn gamepads() -> Vec<String> {
+    gamepad::connected()
+}
+
+#[tauri::command]
 fn platform_info() -> serde_json::Value {
     serde_json::json!({
         "os": std::env::consts::OS,
@@ -259,10 +311,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let vis = MenuItem::with_id(app, "visibility", "Show / hide prompter", true, None::<&str>)?;
     let lock = MenuItem::with_id(app, "lock", "Lock / unlock prompter", true, None::<&str>)?;
     let close = MenuItem::with_id(app, "close", "Close prompter", true, None::<&str>)?;
+    let remote = MenuItem::with_id(app, "remote", "Phone remote…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Reko", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &sep, &toggle, &vis, &lock, &close, &sep2, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &remote, &sep, &toggle, &vis, &lock, &close, &sep2, &quit])?;
     TrayIconBuilder::with_id("reko")
         .icon(app.default_window_icon().cloned().expect("icon"))
         .tooltip("Reko")
@@ -324,6 +377,7 @@ pub fn run() {
                 });
             }
             hotkeys::apply(&handle);
+            gamepad::spawn(handle.clone());
             let args: Vec<String> = std::env::args().collect();
             if args.iter().any(|a| a == "--action") {
                 handle_args(&handle, &args);
@@ -371,6 +425,13 @@ pub fn run() {
             start_voice,
             stop_voice,
             voice_set_word,
+            capture_info,
+            set_capture_protection,
+            dock_top,
+            remote_start,
+            remote_stop,
+            remote_info,
+            gamepads,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Reko");

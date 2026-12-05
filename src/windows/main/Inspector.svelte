@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
   import { api, type MonitorInfo } from "../../lib/api";
   import { settings, update, reset, FONTS, type PrompterSettings } from "../../lib/settings.svelte";
   import Slider from "../../lib/Slider.svelte";
@@ -9,6 +10,8 @@
   let { canStart, prompterOpen, onStart }: { canStart: boolean; prompterOpen: boolean; onStart: () => void } = $props();
 
   let monitors = $state<MonitorInfo[]>([]);
+  let capture = $state<{ support: "full" | "partial" | "none"; enabled: boolean } | null>(null);
+  let pads = $state<string[]>([]);
   let monitor = $state(0);
 
   const presets = [
@@ -23,10 +26,33 @@
     update({ [key]: !settings[key] } as Partial<PrompterSettings>);
   }
 
-  onMount(async () => {
-    monitors = await api.listMonitors();
-    monitor = monitors.find((m) => m.primary)?.index ?? 0;
+  async function toggleCapture() {
+    if (!capture || capture.support === "none") return;
+    const enabled = !capture.enabled;
+    await api.setCaptureProtection(enabled);
+    capture = { ...capture, enabled };
+  }
+
+  async function toggleDock() {
+    const on = !settings.dockTop;
+    update({ dockTop: on });
+    if (prompterOpen) await api.dockTop(on);
+  }
+
+  onMount(() => {
+    api.captureInfo().then((c) => (capture = c));
+    api.gamepads().then((p) => (pads = p));
+    const un = listen<string[]>("reko:gamepads", (e) => (pads = e.payload));
+    (async () => {
+      monitors = await api.listMonitors();
+      monitor = monitors.find((m) => m.primary)?.index ?? 0;
+    })();
+    return () => {
+      un.then((f) => f());
+    };
   });
+
+
 </script>
 
 {#snippet sw(label: string, key: keyof PrompterSettings, desc?: string)}
@@ -146,6 +172,34 @@
         <button class="btn" disabled={!prompterOpen} onclick={() => api.snapToCamera()}><Icon name="target" size={13} /> Under camera</button>
       </div>
       {#if !prompterOpen}<p class="note">Start the prompter to place it.</p>{/if}
+      <button class="srow" onclick={toggleDock}>
+        <span class="text"><span>Dock to the top edge</span><span class="desc">Flush under the camera. On MacBooks it wraps around the notch.</span></span>
+        <span class="switch" class:on={settings.dockTop}></span>
+      </button>
+    </section>
+
+    <section>
+      <h3>Screen sharing</h3>
+      {#if capture}
+        <button class="srow" disabled={capture.support === "none"} onclick={toggleCapture}>
+          <span class="text"><span>Hide from screen sharing</span>
+            <span class="desc">
+              {#if capture.support === "full"}Zoom, Teams, Meet, OBS and recordings won't show the prompter.
+              {:else if capture.support === "partial"}Works with most apps. On macOS 15 and later some apps can still capture it, so share a single window to be safe.
+              {:else}Linux can't hide one window from screen capture. Share a single window or another screen instead, or hide the prompter with your shortcut.{/if}
+            </span>
+          </span>
+          <span class="switch" class:on={capture.enabled && capture.support !== "none"}></span>
+        </button>
+      {/if}
+    </section>
+
+    <section>
+      <h3>Controllers</h3>
+      <p class="note">
+        {#if pads.length}<Icon name="gamepad" size={13} /> {pads.join(", ")}{:else}Connect a game controller to use it as a remote.{/if}
+      </p>
+      <p class="note">A to play/pause · D-pad for speed and jumps · B back to start · Y show or hide · Select switches mode</p>
     </section>
 
     <button class="btn ghost reset" onclick={reset}>Reset to defaults</button>
@@ -213,6 +267,9 @@
     min-height: 32px;
     text-align: left;
     font-size: 12.5px;
+  }
+  .srow:disabled {
+    opacity: 0.6;
   }
   .srow .text {
     display: flex;

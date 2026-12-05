@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { listen } from "@tauri-apps/api/event";
+  import { emit, listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api, type Script } from "../lib/api";
   import { parse, formatDuration } from "../lib/script";
@@ -35,6 +35,10 @@
   let followTarget: number | null = null;
   let wordEls: HTMLElement[] = [];
 
+  // Docked to the top edge (and around a MacBook notch)
+  let docked = $state(false);
+  let notchH = $state(0);
+
   let velocity = 0; // current px/s, eases toward the target
   let glide: number | null = null; // animated jump target
   const consumedPauses = new Set<number>();
@@ -45,6 +49,8 @@
   const maxPos = $derived(Math.max(0, contentH - vh));
   const progress = $derived(maxPos ? pos / maxPos : 0);
   const remaining = $derived(pxPerSec ? (maxPos - pos) / pxPerSec : 0);
+  // Whole seconds, so state updates go out once a second rather than every frame.
+  const remainingSec = $derived(Math.round(remaining));
   const chrome = $derived(!locked && (pointerInside || !playing) && !idle);
 
   const bg = $derived(`color-mix(in srgb, ${settings.bgColor} ${Math.round(settings.bgOpacity * 100)}%, transparent)`);
@@ -59,6 +65,8 @@
 
   let raf = 0;
   let last = 0;
+  let lastPosSent = 0;
+  let lastPosValue = -1;
 
   function kick() {
     if (!raf) {
@@ -107,6 +115,12 @@
       if (playing && countdown === 0 && settings.mode === "constant") playing = false;
     }
     if (pos < 0) pos = 0;
+
+    if (t - lastPosSent > 100 && Math.abs(pos - lastPosValue) > 0.5) {
+      lastPosSent = t;
+      lastPosValue = pos;
+      emit("reko:pos", { fraction: maxPos ? pos / maxPos : 0 });
+    }
 
     if (playing || velocity || glide !== null || followTarget !== null) {
       raf = requestAnimationFrame(frame);
@@ -360,6 +374,7 @@
       case "restart": return listening ? jumpTo(0) : restart();
       case "end": return jumpTo(maxPos);
       case "mode": return cycleMode();
+      case "dock": return setDock(!docked);
     }
   }
 
@@ -392,6 +407,7 @@
     pos = clamp(pos + dy, 0, maxPos);
     checkPauses();
     syncVoice(pos);
+    kick(); // lets the frame loop tell the phone remote
   }
 
   /** Click a word or line to bring it to the reading line. */
@@ -419,6 +435,39 @@
     prevH = h;
   });
 
+  // ---- phone remote and other windows ----------------------------------------
+
+  function broadcastScript() {
+    emit("reko:script-info", { title: script?.title ?? "", body: script?.body ?? "" });
+  }
+
+  // State for the phone remote; cheap, so just send on every change.
+  $effect(() => {
+    emit("reko:state", {
+      open: true,
+      playing,
+      listening,
+      mode: settings.mode,
+      speed: settings.speed,
+      fontSize: settings.fontSize,
+      mirrorX: settings.mirrorX,
+      remaining: remainingSec,
+      title: script?.title ?? "",
+    });
+  });
+
+  async function setDock(on: boolean) {
+    const info = await api.dockTop(on);
+    applyDock(info);
+    if (settings.dockTop !== on) update({ dockTop: on });
+  }
+
+  function applyDock(info: { docked: boolean; notchHeight: number }) {
+    docked = info.docked;
+    notchH = info.docked ? info.notchHeight : 0;
+    if (!info.docked && settings.dockTop) update({ dockTop: false });
+  }
+
   // ---- loading --------------------------------------------------------------
 
   async function load(id: string | null, keepPlace = false) {
@@ -437,6 +486,7 @@
     clearHighlight();
     await tick();
     collectWords();
+    broadcastScript();
     if (keepPlace && wasListening) say("Script changed: press play to keep following");
   }
 
@@ -447,6 +497,7 @@
       await load(await api.currentScript());
       locked = await api.isLocked();
       fullscreen = await win.isFullscreen();
+      if (settings.dockTop) setDock(true);
     })();
     unlisten.push(listen<string>("reko:load", (e) => load(e.payload)));
     unlisten.push(
@@ -474,10 +525,32 @@
       }),
     );
     unlisten.push(listen<string>("reko:voice-error", (e) => say(e.payload)));
+    unlisten.push(listen<{ docked: boolean; notchHeight: number }>("reko:docked", (e) => applyDock(e.payload)));
+    unlisten.push(
+      listen("reko:remote-hello", () => {
+        broadcastScript();
+        lastPosValue = -1;
+        emit("reko:pos", { fraction: maxPos ? pos / maxPos : 0 });
+      }),
+    );
+    unlisten.push(
+      listen<Record<string, unknown>>("reko:remote-set", (e) => {
+        const v = e.payload;
+        const patch: Record<string, unknown> = {};
+        if (typeof v.speed === "number") patch.speed = clamp(v.speed, 0.25, 30);
+        if (typeof v.fontSize === "number") patch.fontSize = clamp(Math.round(v.fontSize), 16, 160);
+        if (typeof v.mirrorX === "boolean") patch.mirrorX = v.mirrorX;
+        if (typeof v.mirrorY === "boolean") patch.mirrorY = v.mirrorY;
+        if (v.mode === "constant" || v.mode === "voice" || v.mode === "sound") patch.mode = v.mode;
+        update(patch);
+      }),
+    );
+    unlisten.push(listen<number>("reko:remote-seek", (e) => jumpTo(e.payload * maxPos)));
     return () => {
       cancelAnimationFrame(raf);
       stopCountdown();
       stopListening();
+      emit("reko:state", { open: false });
       unlisten.forEach((p) => p.then((f) => f()));
     };
   });
@@ -491,6 +564,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="prompter"
+  class:docked
   class:fullscreen
   class:idle={idle && !locked}
   style:background={bg}
@@ -513,7 +587,7 @@
       bind:offsetHeight={contentH}
       onclick={onContentClick}
       style:transform="translate3d(0, {-pos}px, 0)"
-      style:padding-top="{topPad}px"
+      style:padding-top="{topPad + notchH}px"
       style:padding-bottom="{Math.max(0, vh - topPad)}px"
       style:padding-left="{settings.margin}%"
       style:padding-right="{settings.margin}%"
@@ -543,7 +617,7 @@
     </div>
 
     {#if settings.readingLine}
-      <div class="reading-line" style:top="{topPad}px" style:height="{lineH}px"></div>
+      <div class="reading-line" style:top="{topPad + notchH}px" style:height="{lineH}px"></div>
     {/if}
   </div>
 
@@ -552,7 +626,7 @@
   {/if}
 
   {#if !locked}
-    <div class="toolbar" class:show={chrome} data-tauri-drag-region>
+    <div class="toolbar" class:show={chrome} style:top="{6 + notchH}px" data-tauri-drag-region>
       <span class="grip" data-tauri-drag-region><Icon name="drag" size={14} /></span>
       <button class="tb play" onclick={toggle} title="Play / pause (Space)">
         <Icon name={playing ? "pause" : "play"} size={15} />
@@ -582,6 +656,7 @@
       <span class="spacer" data-tauri-drag-region></span>
       <button class="tb" onclick={restart} title="Back to start (Home)"><Icon name="restart" size={14} /></button>
       <button class="tb" onclick={() => api.snapToCamera()} title="Move under the camera"><Icon name="target" size={15} /></button>
+      <button class="tb" class:on={docked} onclick={() => setDock(!docked)} title={docked ? "Undock from the top edge" : "Dock to the top edge, around the camera"}><Icon name="dock" size={15} /></button>
       <button class="tb" onclick={toggleFullscreen} title="Full screen (F)"><Icon name="fullscreen" size={14} /></button>
       <button class="tb" onclick={() => api.setLocked(true)} title="Lock: clicks go to the app behind (L)">
         <Icon name="unlock" size={14} />
@@ -631,6 +706,10 @@
     overflow: hidden;
     border-radius: 12px;
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  }
+  .prompter.docked {
+    border-radius: 0 0 18px 18px;
+    box-shadow: none;
   }
   .prompter.fullscreen {
     border-radius: 0;

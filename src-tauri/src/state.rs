@@ -21,6 +21,8 @@ pub struct AppState {
     pub hotkey_errors: Mutex<Vec<String>>,
     pub voice: Mutex<Option<crate::voice::Session>>,
     pub downloading: Mutex<Option<String>>,
+    pub docked: Mutex<bool>,
+    pub remote: Mutex<Option<crate::remote::Remote>>,
 }
 
 impl AppState {
@@ -33,6 +35,8 @@ impl AppState {
             hotkey_errors: Mutex::new(Vec::new()),
             voice: Mutex::new(None),
             downloading: Mutex::new(None),
+            docked: Mutex::new(false),
+            remote: Mutex::new(None),
         }
     }
 }

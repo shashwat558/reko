@@ -9,6 +9,7 @@
   import Icon from "../lib/Icon.svelte";
   import Inspector from "./main/Inspector.svelte";
   import HotkeysDialog from "./main/HotkeysDialog.svelte";
+  import RemoteDialog from "./main/RemoteDialog.svelte";
 
   const win = getCurrentWindow();
 
@@ -20,6 +21,7 @@
   let saving = $state<"idle" | "pending" | "saved" | "error">("idle");
   let confirmDelete = $state(false);
   let showHotkeys = $state(false);
+  let showRemote = $state(false);
   let prompterOpen = $state(false);
   let toast = $state("");
   let titleInput: HTMLInputElement | undefined = $state();
@@ -198,10 +200,12 @@
       prompterOpen = await api.prompterOpen();
     })();
     const un = listen("reko:prompter-closed", () => (prompterOpen = false));
+    const unRemote = listen("reko:show-remote", () => (showRemote = true));
     const onBlur = () => flush();
     window.addEventListener("blur", onBlur);
     return () => {
       un.then((f) => f());
+      unRemote.then((f) => f());
       window.removeEventListener("blur", onBlur);
     };
   });
@@ -216,6 +220,7 @@
       Reko
     </div>
     <div class="win-btns">
+      <button class="btn ghost icon" title="Phone remote" onclick={() => (showRemote = true)}><Icon name="phone" /></button>
       <button class="btn ghost icon" title="Shortcuts" onclick={() => (showHotkeys = true)}><Icon name="keyboard" /></button>
       <span class="sep"></span>
       <button class="btn ghost icon" title="Minimize" onclick={() => win.minimize()}><Icon name="minimize" size={14} /></button>
@@ -300,6 +305,9 @@
 
   {#if toast}
     <div class="toast">{toast}</div>
+  {/if}
+  {#if showRemote}
+    <RemoteDialog onClose={() => (showRemote = false)} />
   {/if}
   {#if showHotkeys}
     <HotkeysDialog onClose={() => (showHotkeys = false)} />

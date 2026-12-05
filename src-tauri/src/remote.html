@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#0b0b0b" />
+<title>Reko remote</title>
+<style>
+  :root {
+    --bg: #0b0b0b;
+    --panel: #161616;
+    --raised: #1f1f1f;
+    --line: rgb(255 255 255 / 0.09);
+    --ink: #ededed;
+    --ink-2: #a0a0a0;
+    --ink-3: #6e6e6e;
+    --amber: #f5a524;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 16px 10px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex: none; }
+  .dot.on { background: #3dd68c; }
+  .title { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .status.live { color: var(--amber); }
+
+  .script {
+    position: relative; flex: 1; min-height: 120px; overflow: hidden;
+    margin: 0 12px; border-radius: 14px; background: var(--panel);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .script .inner {
+    position: absolute; left: 0; right: 0; top: 0;
+    padding: 0 18px; font-size: 19px; font-weight: 600; line-height: 1.45;
+    will-change: transform; transition: transform 0.25s linear;
+  }
+  .script .inner p { margin: 0 0 0.7em; }
+  .script .h { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); margin: 0.6em 0 0.4em; }
+  .script .n { color: var(--ink-3); font-style: italic; font-weight: 400; }
+  .script .pause { color: var(--amber); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 0.8em; }
+  .script .hr { height: 0; border-top: 1px solid var(--line); margin: 0.5em 0 0.9em; }
+  .line { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed rgb(245 165 36 / 0.5); pointer-events: none; }
+  .line::before { content: ""; position: absolute; left: 4px; top: -6px; border: 6px solid transparent; border-left: 8px solid var(--amber); }
+  .fade-top, .fade-bot { position: absolute; left: 0; right: 0; height: 40px; pointer-events: none; }
+  .fade-top { top: 0; background: linear-gradient(var(--panel), transparent); }
+  .fade-bot { bottom: 0; background: linear-gradient(transparent, var(--panel)); }
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); text-align: center; padding: 20px; }
+  .progress { height: 3px; margin: 10px 12px 0; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .progress div { height: 100%; width: 0; background: var(--ink-2); }
+
+  .controls { padding: 14px 12px 16px; display: grid; gap: 10px; }
+  .main { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 10px; }
+  button {
+    font: inherit; color: inherit; border: 0; border-radius: 14px;
+    background: var(--raised); box-shadow: inset 0 0 0 1px var(--line);
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 54px; touch-action: manipulation;
+  }
+  button:active { background: #2a2a2a; }
+  button.play { background: var(--ink); color: #111; min-height: 76px; box-shadow: none; }
+  button.play:active { background: #fff; }
+  button.on { color: var(--amber); }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stepper { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; border-radius: 14px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+  .stepper button { background: none; box-shadow: none; min-height: 48px; font-size: 22px; }
+  .stepper .v { text-align: center; font-size: 13px; color: var(--ink-2); line-height: 1.2; }
+  .stepper .v b { display: block; color: var(--ink); font-size: 16px; font-variant-numeric: tabular-nums; }
+  .steppers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  svg { width: 22px; height: 22px; }
+  .small { font-size: 13px; min-height: 46px; color: var(--ink-2); }
+  .banner { margin: 0 12px 8px; padding: 10px 12px; border-radius: 10px; background: rgb(229 72 77 / 0.15); color: #ff9a9e; font-size: 13px; display: none; }
+  .banner.show { display: block; }
+</style>
+</head>
+<body>
+  <header>
+    <span class="dot" id="dot"></span>
+    <span class="title" id="title">Reko</span>
+    <span class="status" id="status">Connecting…</span>
+  </header>
+  <div class="banner" id="banner">Lost connection to Reko. Retrying…</div>
+
+  <div class="script" id="script">
+    <div class="inner" id="inner"></div>
+    <div class="fade-top"></div><div class="fade-bot"></div>
+    <div class="line" id="line"></div>
+    <div class="empty" id="empty">Open a script in Reko on your computer.</div>
+  </div>
+  <div class="progress"><div id="bar"></div></div>
+
+  <div class="controls">
+    <div class="main">
+      <button id="back" aria-label="Jump back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12l7-7 7 7"/></svg></button>
+      <button id="play" class="play" aria-label="Play or pause"><svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></button>
+      <button id="fwd" aria-label="Jump forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 19V5M5 12l7 7 7-7"/></svg></button>
+    </div>
+    <div class="steppers">
+      <div class="stepper" id="speedBox">
+        <button id="slower" aria-label="Slower">−</button>
+        <div class="v">Speed<b id="speed">–</b></div>
+        <button id="faster" aria-label="Faster">+</button>
+      </div>
+      <div class="stepper">
+        <button id="smaller" aria-label="Smaller text">−</button>
+        <div class="v">Text<b id="size">–</b></div>
+        <button id="bigger" aria-label="Bigger text">+</button>
+      </div>
+    </div>
+    <div class="row">
+      <button id="mode" class="small">Constant</button>
+      <button id="restart" class="small">To start</button>
+      <button id="mirror" class="small">Mirror</button>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const token = new URLSearchParams(location.search).get("t") || "";
+  let ws = null;
+  let state = {};
+  let fraction = 0;
+  let wakeLock = null;
+
+  function send(msg) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+    if (navigator.vibrate) navigator.vibrate(8);
+  }
+  const action = (a) => () => send({ type: "action", action: a });
+  const set = (values) => send({ type: "set", values });
+
+  $("play").onclick = action("toggle");
+  $("back").onclick = action("back");
+  $("fwd").onclick = action("forward");
+  $("restart").onclick = action("restart");
+  $("mode").onclick = action("mode");
+  $("slower").onclick = action("slower");
+  $("faster").onclick = action("faster");
+  $("bigger").onclick = () => set({ fontSize: Math.min(160, (state.fontSize || 40) + 4) });
+  $("smaller").onclick = () => set({ fontSize: Math.max(16, (state.fontSize || 40) - 4) });
+  $("mirror").onclick = () => set({ mirrorX: !state.mirrorX });
+
+  // Tap the script to jump there.
+  $("script").onclick = (e) => {
+    const box = $("script").getBoundingClientRect();
+    const inner = $("inner");
+    const lineY = box.height * 0.3;
+    const offset = currentOffset() + (e.clientY - box.top - lineY);
+    const max = Math.max(1, inner.scrollHeight - 30);
+    send({ type: "seek", fraction: Math.min(1, Math.max(0, offset / max)) });
+  };
+
+  function esc(s) {
+    return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  }
+
+  function render(body) {
+    const out = [];
+    let para = [];
+    const flush = () => {
+      if (para.length) {
+        let html = esc(para.join(" "));
+        html = html.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\[([^\]]*)\]/g, '<span class="n">[$1]</span>');
+        out.push(`<p>${html}</p>`);
+        para = [];
+      }
+    };
+    for (const raw of body.split("\n")) {
+      const l = raw.trim();
+      if (!l) flush();
+      else if (/^#{1,6}\s+/.test(l)) { flush(); out.push(`<div class="h">${esc(l.replace(/^#+\s+/, ""))}</div>`); }
+      else if (/^(-{3,}|\*{3,}|_{3,})$/.test(l)) { flush(); out.push('<div class="hr"></div>'); }
+      else if (/^\[\s*pause\s*\]$/i.test(l)) { flush(); out.push('<div class="pause">Pause</div>'); }
+      else para.push(l);
+    }
+    flush();
+    $("inner").innerHTML = out.join("");
+    $("empty").style.display = out.length ? "none" : "grid";
+    place();
+  }
+
+  function currentOffset() {
+    const inner = $("inner");
+    return fraction * Math.max(0, inner.scrollHeight - 30);
+  }
+
+  function place() {
+    const box = $("script");
+    const lineY = box.clientHeight * 0.3;
+    $("line").style.top = lineY + "px";
+    $("inner").style.transform = `translateY(${lineY - currentOffset()}px)`;
+    $("bar").style.width = (fraction * 100).toFixed(1) + "%";
+  }
+
+  function fmt(s) {
+    s = Math.max(0, Math.round(s || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function applyState(s) {
+    state = s;
+    $("playIcon").innerHTML = s.playing
+      ? '<rect x="7" y="5.5" width="3.5" height="13" rx="1.2" fill="currentColor"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1.2" fill="currentColor"/>'
+      : '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>';
+    $("speed").textContent = s.mode === "voice" ? "Voice" : String(s.speed ?? "–");
+    $("speedBox").style.opacity = s.mode === "voice" ? 0.4 : 1;
+    $("size").textContent = s.fontSize ?? "–";
+    $("mode").textContent = { constant: "Constant", voice: "Voice", sound: "Sound" }[s.mode] || "Mode";
+    $("mode").classList.toggle("on", s.mode !== "constant");
+    $("mirror").classList.toggle("on", !!s.mirrorX);
+    const st = $("status");
+    st.classList.toggle("live", !!s.playing);
+    st.textContent = s.listening ? "Listening" : s.playing ? `${fmt(s.remaining)} left` : s.open === false ? "Prompter closed" : "Paused";
+    if (typeof s.fraction === "number") { fraction = s.fraction; place(); }
+  }
+
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(token)}`);
+    ws.onopen = () => {
+      $("dot").classList.add("on");
+      $("banner").classList.remove("show");
+      requestWakeLock();
+    };
+    ws.onclose = () => {
+      $("dot").classList.remove("on");
+      $("status").textContent = "Offline";
+      $("banner").classList.add("show");
+      setTimeout(connect, 2000);
+    };
+    ws.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === "script") {
+        $("title").textContent = m.data.title || "Reko";
+        document.title = (m.data.title || "Reko") + " · remote";
+        render(m.data.body || "");
+      } else if (m.type === "state") {
+        applyState(m.data);
+      } else if (m.type === "pos") {
+        fraction = m.data.fraction || 0;
+        place();
+      }
+    };
+  }
+
+  // Keep the phone awake while it's being used as a remote.
+  async function requestWakeLock() {
+    try { if ("wakeLock" in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch {}
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { wakeLock = null; requestWakeLock(); } });
+  window.addEventListener("resize", place);
+  connect();
+</script>
+</body>
+</html>
