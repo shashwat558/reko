@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="design/logo/d-app.svg" alt="Reko logo" width="96">
+
 # Reko
 
 **A free, open-source teleprompter that follows your voice.**
@@ -57,7 +59,7 @@ The things that make a teleprompter pleasant to use, like scrolling that follows
 - Lock mode, so clicks pass through the prompter to the app behind it
 
 **Following you**
-- **Voice follow:** scrolls word by word as you speak and waits when you pause. It copes with ad-libs, misheard words, skipped sentences and going back
+- **Voice follow:** scrolls word by word as you speak and waits when you pause. It copes with ad-libs, misheard words, skipped sentences and going back. English is tested; other languages are experimental
 - **Sound mode:** scrolls only while you're talking, in any language, with no speech model needed
 - **Voice commands:** "go back", "go next", "go to the top", "go to the end"
 
@@ -222,14 +224,16 @@ The result streams into a preview. Nothing changes until you click **Replace**, 
 
 Pick a language under Scroll mode → Voice. Each model downloads once and then works offline. Models run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
 
-| Language | Model | Size | License |
-|---|---|---|---|
-| English (default) | Zipformer 20M | 121 MB | Apache-2.0 |
-| English, most accurate (needs a fast CPU) | NVIDIA NeMo FastConformer 80 ms | 98 MB | CC-BY-4.0 |
-| Spanish, French, German | Kroko ASR by Banafo | 54–118 MB | CC-BY-SA |
-| Russian, Bengali | Vosk by Alpha Cephei | 22–83 MB | Apache-2.0 |
-| Chinese, Korean | Zipformer | 70–398 MB | Apache-2.0 |
-| Arabic, Indonesian, Japanese, Russian, Thai, Vietnamese, Chinese + English | Zipformer | 247 MB | Apache-2.0 |
+> **Only English has been tested with voice follow so far.** The other languages are experimental: the speech models run, but following a script in them hasn't been verified with real speech. Known gaps: Thai scripts (no spaces between words) probably won't follow; Chinese and Japanese follow a phrase at a time rather than word by word; Arabic is shown left-to-right; voice commands and spoken numbers are English only. If you try another language, please [report how it goes](https://github.com/shashwat558/reko/issues). For any language, Sound mode is a reliable alternative.
+
+| Language | Status | Model | Size | License |
+|---|---|---|---|---|
+| English (default) | Tested | Zipformer 20M | 121 MB | Apache-2.0 |
+| English, most accurate (needs a fast CPU) | Tested | NVIDIA NeMo FastConformer 80 ms | 98 MB | CC-BY-4.0 |
+| Spanish, French, German | Experimental | Kroko ASR by Banafo | 54–118 MB | CC-BY-SA |
+| Russian, Bengali | Experimental | Vosk by Alpha Cephei | 22–83 MB | Apache-2.0 |
+| Chinese, Korean | Experimental | Zipformer | 70–398 MB | Apache-2.0 |
+| Arabic, Indonesian, Japanese, Russian, Thai, Vietnamese, Chinese + English | Experimental | Zipformer | 247 MB | Apache-2.0 |
 
 Sound mode works in every language. It uses the Silero voice detector (MIT, 2 MB), plus a noise-floor tracker that copes with noisy microphones.
 

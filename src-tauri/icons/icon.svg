@@ -1,8 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="#151515"/>
-  <rect x="64.5" y="64.5" width="895" height="895" rx="199.5" fill="none" stroke="#ffffff" stroke-opacity=".08"/>
-  <rect x="250" y="300" width="420" height="56" rx="28" fill="#ededed" fill-opacity=".28"/>
-  <rect x="250" y="484" width="524" height="56" rx="28" fill="#ededed"/>
-  <rect x="250" y="668" width="360" height="56" rx="28" fill="#ededed" fill-opacity=".28"/>
-  <path d="M176 470 L214 512 L176 554 Z" fill="#f5a524"/>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="#141414"/>
+  <rect x="64.5" y="64.5" width="895" height="895" rx="207.5" fill="none" stroke="#fff" stroke-opacity=".08"/>
+  <g transform="translate(512 524) scale(1.36) translate(-256 -250)">
+  <mask id="m"><rect x="-300" y="-300" width="1200" height="1200" fill="#fff"/>
+    <g stroke="#000" stroke-width="28" stroke-linecap="round"><path d="M182 256 H330"/><path d="M182 308 H330"/><path d="M182 360 H278"/></g>
+  </mask>
+  <path d="M 74 200 L 112 86 L 222 182 L 290 182 L 400 86 L 438 200 L 380 404 Q 256 428 132 404 Z" fill="#f2f2f2" stroke="#f2f2f2" stroke-width="40" stroke-linejoin="round" mask="url(#m)"/>
+    <path d="M182 308 H330" stroke="#f5a524" stroke-width="28" stroke-linecap="round"/>
+  </g>
 </svg>

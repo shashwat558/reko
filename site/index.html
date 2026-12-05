@@ -1,0 +1,995 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Reko: the free teleprompter that follows your voice</title>
+<meta name="description" content="Reko is a free, open-source teleprompter for Linux, macOS and Windows. It floats under your camera, scrolls as you speak, and keeps your words on your computer." />
+<meta name="theme-color" content="#f6f6f4" />
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --page: #f7f7f5;
+    --bar: #efefec;
+    --ink: #111110;
+    --ink-2: #5d5d5a;
+    --ink-3: #8f8f8b;
+    --line: #e6e6e2;
+    --line-2: #dcdcd7;
+    --white: #ffffff;
+    --amber: #f5a524;
+    --radius-xl: 22px;
+    --radius-l: 14px;
+    --wrap: 1180px;
+    --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 15px/1.5 var(--font);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  a { color: inherit; text-decoration: none; }
+  img { display: block; max-width: 100%; }
+  figure { margin: 0; }
+  .wrap { width: min(var(--wrap), calc(100% - 48px)); margin: 0 auto; }
+
+  /* Hairlines framing the content column, like a layout grid left visible. */
+  .rails { position: relative; }
+  .rails::before, .rails::after {
+    content: ""; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line);
+    left: max(24px, calc(50% - var(--wrap) / 2));
+  }
+  .rails::after { left: auto; right: max(24px, calc(50% - var(--wrap) / 2)); }
+
+  /* ---- announcement + nav ------------------------------------------------ */
+  .announce {
+    display: flex; align-items: center; justify-content: center; gap: 14px;
+    padding: 8px 16px; background: var(--bar); font-size: 14px; color: var(--ink);
+  }
+  .announce .tag {
+    font-weight: 600; font-size: 12px; letter-spacing: 0.02em; padding: 2px 8px;
+    border-radius: 999px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-2);
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px;
+    border-radius: 999px; font-size: 14px; font-weight: 500; white-space: nowrap;
+    background: var(--white); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2);
+    transition: background 0.15s, box-shadow 0.15s, transform 0.15s;
+  }
+  .pill:hover { background: #fbfbfa; box-shadow: inset 0 0 0 1px #c9c9c4; }
+  .pill.small { height: 30px; padding: 0 12px; font-size: 13px; }
+  .pill.dark { background: var(--ink); color: var(--white); box-shadow: none; }
+  .pill.dark:hover { background: #2a2a28; }
+  .pill.big { height: 46px; padding: 0 22px; font-size: 15px; }
+
+  nav.top {
+    position: sticky; top: 0; z-index: 30;
+    background: color-mix(in srgb, var(--page) 86%, transparent);
+    backdrop-filter: saturate(1.4) blur(14px);
+    -webkit-backdrop-filter: saturate(1.4) blur(14px);
+    border-bottom: 1px solid transparent; transition: border-color 0.2s;
+  }
+  nav.top.scrolled { border-bottom-color: var(--line); }
+  nav.top .wrap { display: flex; align-items: center; height: 64px; gap: 40px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 19px; letter-spacing: -0.03em; }
+  .brand img { width: 24px; height: 24px; }
+  .links { display: flex; gap: 26px; font-size: 15px; }
+  .links a { color: var(--ink); opacity: 0.86; }
+  .links a:hover { opacity: 1; }
+  .nav-cta { margin-left: auto; display: flex; gap: 8px; }
+
+  /* ---- hero -------------------------------------------------------------- */
+  .hero { padding: 108px 0 0; }
+  .eyebrow { color: var(--ink-2); font-size: 15px; margin: 0 0 14px; }
+  .hero-head { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: end; }
+  h1 {
+    margin: 0; font-weight: 500; font-size: clamp(40px, 5.2vw, 56px);
+    line-height: 1.04; letter-spacing: -0.035em;
+  }
+  .lede { margin: 0; max-width: 470px; justify-self: end; font-size: 15.5px; line-height: 1.55; color: var(--ink); padding-bottom: 6px; }
+
+  .tabbar { display: flex; align-items: center; gap: 4px; margin: 34px 0 18px; }
+  .tab {
+    display: inline-flex; align-items: center; gap: 9px; height: 44px; padding: 0 18px;
+    border: 0; border-radius: 999px; background: transparent; color: var(--ink-3);
+    font: 500 16px var(--font); letter-spacing: -0.01em; cursor: pointer; white-space: nowrap; flex: none; transition: color 0.15s, background 0.15s;
+  }
+  .tab svg { width: 18px; height: 18px; flex: none; }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--ink); }
+  .seg {
+    margin-left: auto; display: flex; padding: 3px; border-radius: 999px;
+    background: transparent; box-shadow: inset 0 0 0 1px var(--line-2);
+  }
+  .seg button {
+    height: 38px; padding: 0 18px; border: 0; border-radius: 999px; background: transparent;
+    font: 500 15px var(--font); color: var(--ink-3); cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { color: var(--ink); }
+
+  /* ---- the outer box: a soft, photographic field -------------------------- */
+  .field {
+    position: relative; overflow: hidden; isolation: isolate;
+    border-radius: var(--radius-xl); background: #c9d3d6;
+  }
+  .field .blob { position: absolute; border-radius: 50%; filter: blur(60px); z-index: -2; }
+  .field::after {
+    /* film grain */
+    content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0.28; mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+  /* Palettes: sage meadow, morning haze, sand */
+  .meadow { background: linear-gradient(115deg, #d9dfe0 0%, #c4d2d8 38%, #b9c9c6 62%, #a9bfc3 100%); }
+  .meadow .b1 { width: 70%; height: 46%; left: -18%; top: 58%; background: #8fb35d; transform: rotate(-38deg); opacity: 0.85; }
+  .meadow .b2 { width: 42%; height: 22%; left: 2%; top: 28%; background: #b5cf8a; transform: rotate(-42deg); opacity: 0.7; }
+  .meadow .b3 { width: 55%; height: 60%; right: -10%; top: -20%; background: #a9c2d3; opacity: 0.9; }
+  .meadow .b4 { width: 40%; height: 40%; left: 34%; top: 30%; background: #eef0ee; opacity: 0.85; }
+  .meadow .b5 { width: 46%; height: 30%; right: 6%; bottom: -12%; background: #95b38e; opacity: 0.6; }
+  .haze { background: linear-gradient(160deg, #dfe4e7 0%, #c9d5de 45%, #d9d7cf 100%); }
+  .haze .b1 { width: 60%; height: 70%; left: -10%; top: -20%; background: #b9cad8; opacity: 0.9; }
+  .haze .b2 { width: 50%; height: 50%; right: -8%; bottom: -16%; background: #e3d6c1; opacity: 0.9; }
+  .haze .b3 { width: 34%; height: 30%; left: 40%; top: 40%; background: #f3f2ee; opacity: 0.9; }
+  .sand { background: linear-gradient(135deg, #e8e2d6 0%, #dcd3c3 50%, #cdd4cc 100%); }
+  .sand .b1 { width: 55%; height: 60%; left: -12%; bottom: -24%; background: #c9b48f; opacity: 0.55; }
+  .sand .b2 { width: 48%; height: 54%; right: -10%; top: -18%; background: #b8c8bd; opacity: 0.8; }
+  .sand .b3 { width: 36%; height: 36%; left: 36%; top: 26%; background: #f6f3ec; opacity: 0.9; }
+
+  /* ---- hero stage --------------------------------------------------------- */
+  .stage { height: 560px; }
+  .camera {
+    position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+    width: 12px; height: 12px; border-radius: 50%; background: #1b1d1e;
+    box-shadow: 0 0 0 3px rgb(255 255 255 / 0.35), inset 0 0 0 3px #2b3034;
+  }
+  .camera::after { content: ""; position: absolute; left: 4px; top: 3px; width: 3px; height: 3px; border-radius: 50%; background: #5d7a8c; }
+
+  /* The inner box: Reko's prompter, docked under the camera */
+  .prompter {
+    position: absolute; left: 50%; top: 40px; transform: translateX(-50%);
+    width: min(620px, calc(100% - 48px)); height: 196px; overflow: hidden;
+    border-radius: 16px; background: rgb(11 11 11 / 0.86);
+    box-shadow: 0 18px 50px rgb(20 30 30 / 0.28), inset 0 0 0 1px rgb(255 255 255 / 0.06);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    transition: all 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .stage.full .prompter { top: 24px; height: calc(100% - 48px); width: calc(100% - 48px); }
+  .p-text {
+    position: absolute; left: 0; right: 0; top: 0; padding: 0 40px 0 44px;
+    color: #f2f2f2; font-weight: 600; font-size: 25px; line-height: 1.42; letter-spacing: -0.012em;
+    transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+  .stage.full .p-text { font-size: 34px; }
+  .p-text .w { transition: color 0.25s; }
+  .p-text .w.read { color: rgb(242 242 242 / 0.38); }
+  .p-text .w.cur { text-decoration: underline 3px var(--amber); text-underline-offset: 7px; color: #fff; }
+  .p-text .note { color: rgb(242 242 242 / 0.42); font-style: italic; font-weight: 400; }
+  .p-text .h { display: block; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: rgb(242 242 242 / 0.45); margin: 4px 0 2px; font-weight: 600; }
+  .p-line { position: absolute; left: 14px; width: 0; height: 0; border: 7px solid transparent; border-left: 10px solid var(--amber); transition: top 0.5s; }
+  .p-bar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 30px; padding: 0 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    background: #0d0d0d; border-top: 1px solid rgb(255 255 255 / 0.06);
+    font-size: 12px; color: rgb(255 255 255 / 0.55); font-variant-numeric: tabular-nums;
+  }
+  .p-status { display: flex; align-items: center; gap: 8px; }
+  .meter { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
+  .meter i { width: 3px; border-radius: 2px; background: var(--amber); height: 3px; transition: height 0.12s; }
+  .p-fade { position: absolute; left: 0; right: 0; bottom: 30px; height: 36px; background: linear-gradient(transparent, rgb(11 11 11 / 0.9)); pointer-events: none; }
+
+  /* The white card, centred low in the field */
+  .card {
+    position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%);
+    width: min(470px, calc(100% - 48px)); padding: 30px 32px 32px;
+    background: var(--white); border-radius: var(--radius-l);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 40px rgb(30 40 40 / 0.1);
+    transition: opacity 0.35s, transform 0.35s;
+  }
+  .stage.full .card { opacity: 0; pointer-events: none; transform: translate(-50%, 12px); }
+  .card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 500; letter-spacing: -0.01em; }
+  .card p { margin: 0 0 22px; color: var(--ink-2); line-height: 1.55; }
+  .card .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .kbd { font: 500 12px ui-monospace, "SF Mono", Menlo, monospace; padding: 2px 6px; border-radius: 6px; background: #f1f1ee; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+
+  /* Screenshot inside the field (tabs: remote, stats, rewrite) */
+  .shot {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    border-radius: 14px; overflow: hidden; box-shadow: 0 24px 70px rgb(20 30 30 / 0.3), 0 0 0 1px rgb(0 0 0 / 0.06);
+    background: #111;
+  }
+  .shot.phone { width: 250px; border-radius: 28px; padding: 8px; background: #121212; }
+  .shot.phone img { border-radius: 21px; }
+  .shot.wide { width: min(760px, calc(100% - 64px)); }
+  .stage .shot + .card { display: none; }
+  .split { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+
+  [hidden] { display: none !important; }
+
+  /* ---- sections ----------------------------------------------------------- */
+  section { padding: 120px 0 0; }
+  .section-head { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: end; margin-bottom: 40px; }
+  h2 { margin: 0; font-weight: 500; font-size: clamp(30px, 3.6vw, 40px); line-height: 1.08; letter-spacing: -0.03em; }
+  .section-head p { margin: 0; justify-self: end; max-width: 460px; color: var(--ink-2); font-size: 15.5px; }
+
+  /* Feature grid: every card is a small field with its own inner box */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .feature { background: var(--white); border-radius: 18px; padding: 8px 8px 22px; box-shadow: inset 0 0 0 1px var(--line); }
+  .feature .field { height: 188px; border-radius: 12px; }
+  .feature h3 { margin: 18px 14px 4px; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; }
+  .feature p { margin: 0 14px; color: var(--ink-2); font-size: 14.5px; }
+  .mini {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    background: var(--white); border-radius: 10px; padding: 12px 14px;
+    box-shadow: 0 8px 26px rgb(30 40 40 / 0.14); font-size: 13px; min-width: 200px;
+  }
+  .mini.dark { background: rgb(12 12 12 / 0.88); color: #eee; }
+  .mini .lbl { color: var(--ink-3); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .mini.dark .lbl { color: rgb(255 255 255 / 0.5); }
+  .mini b { font-weight: 600; }
+  .bars { display: flex; align-items: flex-end; gap: 4px; height: 34px; margin-top: 8px; }
+  .bars i { flex: 1; border-radius: 3px; background: var(--amber); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; background: #f1f1ee; font-size: 12px; margin: 3px 2px 0 0; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #3dbb7d; }
+
+  /* Showcase rows */
+  .show { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 16px; }
+  .show.flip { grid-template-columns: 1.1fr 0.9fr; }
+  .show .copy { background: var(--white); border-radius: var(--radius-xl); padding: 40px; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; }
+  .show .copy h3 { margin: 0 0 12px; font-size: 26px; font-weight: 500; letter-spacing: -0.025em; line-height: 1.15; }
+  .show .copy p { margin: 0 0 18px; color: var(--ink-2); }
+  .show .copy ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .show .copy li { display: flex; gap: 10px; align-items: baseline; }
+  .show .copy li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); flex: none; transform: translateY(-2px); }
+  .show .copy .foot { margin-top: auto; padding-top: 28px; }
+  .show .field { min-height: 580px; }
+
+  /* Promise strip */
+  .promise { display: grid; grid-template-columns: repeat(3, 1fr); border-radius: var(--radius-xl); background: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+  .promise div { padding: 32px; }
+  .promise div + div { border-left: 1px solid var(--line); }
+  .promise h3 { margin: 0 0 6px; font-size: 16px; font-weight: 500; }
+  .promise p { margin: 0; color: var(--ink-2); font-size: 14.5px; }
+
+  /* Platform table */
+  .table { border-radius: var(--radius-xl); background: var(--white); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { padding: 15px 24px; text-align: left; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { font-weight: 500; color: var(--ink-2); font-size: 13px; background: #fbfbfa; }
+  td.c, th.c { text-align: center; width: 140px; }
+  .yes { color: var(--ink); }
+  .no { color: var(--ink-3); }
+  .table .note { padding: 14px 24px; color: var(--ink-3); font-size: 13px; border-top: 1px solid var(--line); background: #fbfbfa; }
+
+  /* Final CTA: one more box in a box */
+  .final .field { height: 440px; }
+  .final .card { bottom: auto; top: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100% - 48px)); text-align: left; }
+  .final .card h3 { font-size: 24px; letter-spacing: -0.025em; margin-bottom: 10px; }
+  .final pre { margin: 0 0 22px; padding: 14px 16px; border-radius: 10px; background: #f3f3f0; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; overflow-x: auto; color: var(--ink); }
+
+  footer { margin-top: 120px; border-top: 1px solid var(--line); padding: 36px 0 60px; color: var(--ink-3); font-size: 14px; }
+  footer .wrap { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  footer .links { gap: 22px; margin-left: auto; font-size: 14px; }
+  footer .links a { color: var(--ink-2); }
+
+  /* Floating pill, bottom right */
+  .float {
+    position: fixed; right: 20px; bottom: 20px; z-index: 40; display: flex; align-items: center; gap: 10px;
+    height: 52px; padding: 0 20px 0 8px; border-radius: 999px; background: var(--white);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 30px rgb(0 0 0 / 0.1), inset 0 0 0 1px var(--line);
+    font-size: 15px; font-weight: 500;
+  }
+  .orb { width: 36px; height: 36px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, #e9f1ee, #a6c3c9 45%, #7fa46a 75%, #4f7d63); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.06); }
+
+  /* ---- motion ------------------------------------------------------------- */
+  @keyframes rise { from { transform: translateY(108%); } to { transform: none; } }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  @keyframes drift { 0%, 100% { translate: 0 0; scale: 1; } 50% { translate: var(--dx, 6%) var(--dy, -4%); scale: 1.08; } }
+  @keyframes pop { from { opacity: 0; transform: translate(-50%, -46%) scale(0.96); } }
+  @keyframes cardIn { from { opacity: 0; transform: translate(-50%, 14px); } }
+  @keyframes pIn { from { opacity: 0; transform: translate(-50%, -10px); } }
+  @keyframes ping { from { box-shadow: 0 0 0 0 rgb(61 187 125 / 0.55); } to { box-shadow: 0 0 0 7px rgb(61 187 125 / 0); } }
+  @keyframes marquee { to { transform: translateX(-50%); } }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  :root { --ease: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+  /* Hero entrance */
+  h1 .ln { display: block; overflow: hidden; padding-bottom: 0.08em; margin-bottom: -0.08em; }
+  h1 .ln > span { display: block; animation: rise 1.05s var(--ease) both; }
+  h1 .ln + .ln > span { animation-delay: 0.09s; }
+  .intro { animation: fadeUp 0.9s var(--ease) both; animation-delay: var(--d, 0.2s); }
+
+  /* Living backgrounds */
+  .field .blob { animation: drift var(--t, 18s) ease-in-out infinite; }
+  .field .b2 { --t: 23s; --dx: -7%; --dy: 5%; animation-delay: -5s; }
+  .field .b3 { --t: 27s; --dx: -4%; --dy: 7%; animation-delay: -11s; }
+  .field .b4 { --t: 19s; --dx: 8%; --dy: 3%; animation-delay: -3s; }
+  .field .b5 { --t: 25s; --dx: -6%; --dy: -6%; animation-delay: -14s; }
+
+  /* Sliding selection in the tab row and the switch */
+  .tabbar { position: relative; }
+  .tab { position: relative; z-index: 1; }
+  .tab-ind, .seg-ind {
+    position: absolute; left: 0; width: 0; border-radius: 999px; background: var(--white); pointer-events: none;
+    box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 2px rgb(0 0 0 / 0.05);
+    transition: left 0.5s var(--ease), width 0.5s var(--ease);
+  }
+  .tab-ind { top: 50%; height: 44px; transform: translateY(-50%); }
+  .seg { position: relative; }
+  .seg-ind { top: 3px; bottom: 3px; }
+  .seg button { position: relative; z-index: 1; transition: color 0.2s; }
+
+  /* Hero swaps */
+  .stage .card:not([hidden]) { animation: cardIn 0.55s var(--ease) backwards; }
+  .stage .card.swap { opacity: 0; transform: translate(-50%, 8px); transition: opacity 0.18s, transform 0.18s; }
+  .stage .shot:not([hidden]) { animation: pop 0.6s var(--ease) backwards; }
+  .stage .prompter:not([hidden]) { animation: pIn 0.5s var(--ease) backwards; }
+
+  /* Scroll reveal (only when JS runs and motion is welcome) */
+  .js .reveal { opacity: 0; transform: translateY(26px); transition: opacity 0.9s var(--ease), transform 0.9s var(--ease); transition-delay: var(--d, 0s); }
+  .js .reveal.in { opacity: 1; transform: none; }
+
+  /* Feature cards */
+  .feature { transition: transform 0.4s var(--ease), box-shadow 0.4s var(--ease); }
+  .feature:hover { transform: translateY(-4px); box-shadow: inset 0 0 0 1px var(--line), 0 18px 44px rgb(30 40 40 / 0.08); }
+  .feature .mini { transition: transform 0.6s var(--ease); }
+  .feature:hover .mini { transform: translate(-50%, -50%) scale(1.045); }
+  .mrow { margin-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .mini .sub { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .mini .big { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .heard .w { transition: opacity 0.25s; }
+  .heard .w.read { opacity: 0.45; }
+  .heard .w.cur { text-decoration: underline 2px var(--amber); text-underline-offset: 4px; }
+  .tog { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9px; background: #d6d6d2; transition: background 0.35s 0.6s; }
+  .tog i { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); transition: left 0.4s var(--ease) 0.6s; }
+  .seen .tog { background: #111; }
+  .seen .tog i { left: 14px; }
+  .dot { animation: ping 1.8s ease-out infinite; }
+  .bars i { height: 30%; transition: height 1s var(--ease); }
+  .js .chip { opacity: 0; transform: translateY(6px) scale(0.92); transition: opacity 0.45s, transform 0.45s var(--ease); transition-delay: 0.4s; }
+  .js .chip:nth-child(2) { transition-delay: 0.5s; }
+  .js .chip:nth-child(3) { transition-delay: 0.6s; }
+  .js .chip:nth-child(4) { transition-delay: 0.7s; }
+  .js .seen .chip { opacity: 1; transform: none; }
+  .prog { height: 3px; margin-top: 10px; border-radius: 2px; background: #eeeeea; overflow: hidden; }
+  .prog i { display: block; width: 0; height: 100%; border-radius: 2px; background: var(--ink); }
+
+  /* Screenshots lift a touch on hover */
+  .show .field .shot, #practice .field .shot { transition: transform 0.7s var(--ease); }
+  .show .field:hover .shot, #practice .field:hover .shot { transform: translate(-50%, -50%) scale(1.025); }
+
+  /* Buttons */
+  .arr { display: inline-block; transition: transform 0.25s var(--ease); }
+  .pill:hover .arr { transform: translateX(3px); }
+  .pill:active { transform: scale(0.97); }
+
+  /* Languages marquee */
+  .marquee { padding-top: 72px; }
+  .mq-label { margin: 0 0 20px; text-align: center; color: var(--ink-3); font-size: 14px; }
+  .mq { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+  .mq-track { display: flex; width: max-content; animation: marquee 45s linear infinite; }
+  .mq:hover .mq-track { animation-play-state: paused; }
+  .mq-track span { display: flex; align-items: center; gap: 30px; padding-right: 30px; white-space: nowrap; font-size: 28px; font-weight: 500; letter-spacing: -0.02em; color: #3b3b39; }
+  .mq-track span::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
+
+  /* FAQ */
+  .faq { border-radius: var(--radius-xl); background: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+  .faq details + details { border-top: 1px solid var(--line); }
+  .faq summary { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 22px 28px; cursor: pointer; list-style: none; font-size: 16.5px; font-weight: 500; letter-spacing: -0.01em; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: ""; flex: none; width: 9px; height: 9px; border-right: 1.6px solid var(--ink-2); border-bottom: 1.6px solid var(--ink-2); transform: translateY(-3px) rotate(45deg); transition: transform 0.35s var(--ease); }
+  .faq details[open] summary::after { transform: translateY(2px) rotate(225deg); }
+  .faq summary:hover { background: #fbfbfa; }
+  .faq details:first-child summary { border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+  .faq .a { max-width: 760px; padding: 0 28px 24px; color: var(--ink-2); animation: fadeUp 0.45s var(--ease) both; }
+  .faq .a a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+
+  /* Footer wordmark + orb */
+  footer { overflow: hidden; padding-bottom: 0; }
+  .wordmark {
+    width: min(var(--wrap), calc(100% - 48px)); margin: 56px auto -0.05em; text-align: center; user-select: none;
+    font-weight: 600; font-size: clamp(120px, 25vw, 340px); line-height: 0.8; letter-spacing: -0.075em;
+    color: transparent; background: linear-gradient(180deg, #dcdcd6 25%, rgb(220 220 214 / 0.15)); -webkit-background-clip: text; background-clip: text;
+  }
+  .orb { background: conic-gradient(from 0deg, #e9f1ee, #a6c3c9, #7fa46a, #4f7d63, #a6c3c9, #e9f1ee); animation: spin 9s linear infinite; }
+
+  /* ---- responsive ---------------------------------------------------------- */
+  @media (max-width: 960px) {
+    .links { display: none; }
+    .hero { padding-top: 64px; }
+    .hero-head, .section-head { grid-template-columns: 1fr; }
+    .lede, .section-head p { justify-self: start; }
+    .tabbar { overflow-x: auto; scrollbar-width: none; }
+    .tabbar::-webkit-scrollbar { display: none; }
+    .seg { display: none; }
+    .grid { grid-template-columns: 1fr 1fr; }
+    .show, .show.flip { grid-template-columns: 1fr; }
+    .show.flip .field { order: 2; }
+    .promise { grid-template-columns: 1fr; }
+    .promise div + div { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  @media (max-width: 640px) {
+    .grid { grid-template-columns: 1fr; }
+    .stage { height: 600px; }
+    .p-text { font-size: 20px; padding: 0 22px 0 32px; }
+    .announce span.long, .announce .pill { display: none; }
+    .announce { font-size: 13px; text-align: left; }
+    .nav-cta .pill:not(.dark) { display: none; }
+    td.c, th.c { width: auto; padding: 12px 8px; }
+    th, td { padding: 12px 14px; }
+    .float { display: none; }
+    .mq-track span { font-size: 21px; }
+    .faq summary { padding: 18px 20px; }
+    .faq .a { padding: 0 20px 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  }
+</style>
+<script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("js");</script>
+</head>
+<body>
+
+<div class="announce">
+  <span class="tag">New</span>
+  <span>Import Word and PDF scripts, rehearsal stats, and rewrites with Claude.<span class="long"> Free, as always.</span></span>
+  <a class="pill small" href="https://github.com/shashwat558/reko#features">See what's new</a>
+</div>
+
+<nav class="top" id="nav">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="assets/logo.svg" alt="" />Reko</a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#voice">Voice follow</a>
+      <a href="#remote">Phone remote</a>
+      <a href="#practice">Practice</a>
+      <a href="#platforms">Platforms</a>
+      <a href="#faq">FAQ</a>
+    </div>
+    <div class="nav-cta">
+      <a class="pill" href="https://github.com/shashwat558/reko">GitHub</a>
+      <a class="pill dark" href="#get">Get Reko <span class="arr">→</span></a>
+    </div>
+  </div>
+</nav>
+
+<main class="rails">
+  <!-- ======================= HERO ======================= -->
+  <header class="hero">
+    <div class="wrap">
+      <p class="eyebrow intro" style="--d:0s">Reko teleprompter</p>
+      <div class="hero-head">
+        <h1><span class="ln"><span>A teleprompter that</span></span><span class="ln"><span>follows your voice</span></span></h1>
+        <p class="lede intro" style="--d:.3s">Free and open source for Linux, macOS and Windows. Reko floats right under your camera, scrolls as you speak, and keeps your script and your voice on your computer.</p>
+      </div>
+
+      <div class="tabbar intro" style="--d:.42s" role="tablist" aria-label="See Reko in action">
+        <span class="tab-ind" aria-hidden="true"></span>
+        <button class="tab" role="tab" aria-selected="true" data-tab="voice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Voice follow</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="sound">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>Sound mode</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="constant">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 13l3.5-3.5M12 2.5v2"/></svg>Constant</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="remote">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>Phone remote</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="stats">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4v16h16"/><path d="M7 15l4-4 3 3 5-6"/></svg>Rehearsals</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="rewrite">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Rewrite</button>
+        <div class="seg" role="group" aria-label="Prompter placement">
+          <span class="seg-ind" aria-hidden="true"></span>
+          <button aria-pressed="true" data-place="dock">Under camera</button>
+          <button aria-pressed="false" data-place="full">Full screen</button>
+        </div>
+      </div>
+
+      <div class="field meadow stage intro" style="--d:.55s" id="stage" role="tabpanel">
+        <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span><span class="blob b5"></span>
+        <span class="camera" aria-hidden="true"></span>
+
+        <div class="prompter" id="prompter" aria-label="Animated example of the Reko prompter">
+          <div class="p-text" id="ptext"></div>
+          <span class="p-line" id="pline"></span>
+          <div class="p-fade"></div>
+          <div class="p-bar"><span id="pmode">Voice · English</span><span class="p-status"><span class="meter" id="meter"><i></i><i></i><i></i><i></i><i></i></span><span id="pstatus">Listening</span></span></div>
+        </div>
+
+        <figure class="shot phone" id="shot-remote" hidden><img src="assets/phone.png" alt="Reko's phone remote, showing the script and playback controls" /></figure>
+        <figure class="shot wide" id="shot-stats" hidden><img src="assets/stats.png" alt="Reko's rehearsal stats for a take" /></figure>
+        <figure class="shot wide" id="shot-rewrite" hidden><img src="assets/ai.png" alt="Reko's rewrite dialog with eight editing tasks" /></figure>
+
+        <div class="card" id="card">
+          <h3 id="card-title"></h3>
+          <p id="card-body"></p>
+          <div class="row">
+            <a class="pill dark" href="#get">Get Reko <span class="arr">→</span></a>
+            <a class="pill" id="card-link" href="#voice">How it works</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap marquee" aria-label="Voice follow languages">
+    <p class="mq-label">Voice follow is tested in English, with experimental support for 12 more languages. Sound mode works in any of them.</p>
+    <div class="mq"><div class="mq-track"><span>English</span><span>Español</span><span>Français</span><span>Deutsch</span><span>Русский</span><span>বাংলা</span><span>中文</span><span>한국어</span><span>日本語</span><span>العربية</span><span>Bahasa Indonesia</span><span>ไทย</span><span>Tiếng Việt</span><span aria-hidden="true">English</span><span aria-hidden="true">Español</span><span aria-hidden="true">Français</span><span aria-hidden="true">Deutsch</span><span aria-hidden="true">Русский</span><span aria-hidden="true">বাংলা</span><span aria-hidden="true">中文</span><span aria-hidden="true">한국어</span><span aria-hidden="true">日本語</span><span aria-hidden="true">العربية</span><span aria-hidden="true">Bahasa Indonesia</span><span aria-hidden="true">ไทย</span><span aria-hidden="true">Tiếng Việt</span></div></div>
+  </div>
+
+  <!-- ======================= FEATURES ======================= -->
+  <section id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Everything a pro prompter does.<br />None of the subscription.</h2>
+        <p>Voice follow, a phone remote and hiding from screen shares are usually paid extras. In Reko they're simply there, with no account and no limits.</p>
+      </div>
+      <div class="grid">
+        <article class="feature">
+          <div class="field meadow"><span class="blob b1"></span><span class="blob b3"></span><span class="blob b4"></span>
+            <div class="mini dark heard"><span class="lbl">Following</span><div style="margin-top:4px">…<span class="w">this</span> <span class="w">was</span> <span class="w">an</span> <span class="w">idea</span> <span class="w">on</span> <span class="w">a</span> <span class="w">napkin.</span></div></div>
+          </div>
+          <h3>Voice follow, offline</h3>
+          <p>Speech recognition runs on your own CPU. Ad-libs, skipped lines and going back are all handled.</p>
+        </article>
+        <article class="feature">
+          <div class="field haze"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+            <div class="mini"><span class="lbl">Screen share</span><div class="mrow"><span>Hide prompter</span><span class="tog"><i></i></span></div></div>
+          </div>
+          <h3>Invisible on calls</h3>
+          <p>On Windows, Zoom, Teams, Meet and OBS don't see the prompter. Most macOS apps don't either.</p>
+        </article>
+        <article class="feature">
+          <div class="field sand"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+            <div class="mini"><span class="lbl">Phone</span><div class="mrow" style="justify-content:flex-start;gap:8px"><span class="dot"></span><span>Connected · <span id="ph-left">1:22</span> left</span></div></div>
+          </div>
+          <h3>Phone remote, no app</h3>
+          <p>Scan a QR code and your phone controls the prompter, with the script in step.</p>
+        </article>
+        <article class="feature">
+          <div class="field sand"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+            <div class="mini"><span class="lbl">Pace</span><div style="margin-top:2px"><b class="big" id="wpm">142</b> wpm</div><div class="bars" id="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+          </div>
+          <h3>Rehearsal stats</h3>
+          <p>Every take shows your pace, how much you covered, and exactly what you skipped.</p>
+        </article>
+        <article class="feature">
+          <div class="field meadow"><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span>
+            <div class="mini"><span class="lbl">Import</span><div><span class="chip">.docx</span><span class="chip">.pdf</span><span class="chip">.odt</span><span class="chip">.md</span></div></div>
+          </div>
+          <h3>Bring your documents</h3>
+          <p>Drop in Word, PDF, OpenDocument or Markdown. Headings and bold carry over.</p>
+        </article>
+        <article class="feature">
+          <div class="field haze"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+            <div class="mini"><span class="lbl">Rewrite</span><div style="margin-top:4px">Make it sound spoken</div><div class="sub"><span id="rw-n">412</span> words · ≈ <span id="rw-t">2:57</span></div><div class="prog"><i id="rw-bar"></i></div></div>
+          </div>
+          <h3>Rewrite with Claude</h3>
+          <p>Tighten, simplify or fit to a time slot, with your own API key. Optional, and undoable.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= VOICE ======================= -->
+  <section id="voice">
+    <div class="wrap">
+      <div class="show">
+        <div class="copy">
+          <p class="eyebrow">Voice follow</p>
+          <h3>Speak naturally. The script keeps up.</h3>
+          <p>Reko listens through your microphone and matches what you say against the script, word by word. It runs on your computer, so it works with no internet and nothing is recorded.</p>
+          <ul>
+            <li>Pause to think and the text waits for you</li>
+            <li>Ad-lib, skip a sentence or go back, and it finds you again</li>
+            <li>Say “go back” or “go to the top” to move hands-free</li>
+            <li>Sound mode scrolls while you talk, in any language</li>
+          </ul>
+          <div class="foot"><a class="pill" href="https://github.com/shashwat558/reko#voice-languages">Languages</a></div>
+        </div>
+        <div class="field meadow"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span><span class="blob b5"></span>
+          <figure class="shot wide" style="width:min(560px,calc(100% - 64px))"><img src="assets/prompter.png" alt="The Reko prompter mid-script, with read lines dimmed and a reading-line marker" /></figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= REMOTE ======================= -->
+  <section id="remote">
+    <div class="wrap">
+      <div class="show flip">
+        <div class="field sand"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+          <figure class="shot phone" style="width:230px"><img src="assets/phone.png" alt="Reko's phone remote" /></figure>
+        </div>
+        <div class="copy">
+          <p class="eyebrow">Control</p>
+          <h3>Drive it from your phone, a clicker or a controller.</h3>
+          <p>Scan the QR code and your phone's browser becomes a remote, with the script scrolling in step. It only works on your network, behind a private link.</p>
+          <ul>
+            <li>Global shortcuts that work in any app</li>
+            <li>Bluetooth presentation clickers</li>
+            <li>Xbox, PlayStation, Switch Pro and 8BitDo controllers</li>
+            <li><span><span class="kbd">reko --action toggle</span> for Stream Decks and scripts</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= PRACTICE ======================= -->
+  <section id="practice">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Practice like it counts</h2>
+        <p>Each run-through is recorded as a take. See where you rushed, what you skipped, and whether you're getting closer to your time.</p>
+      </div>
+      <div class="field haze" style="height:620px"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+        <figure class="shot wide" style="width:min(900px,calc(100% - 64px))"><img src="assets/stats.png" alt="Rehearsal stats in Reko: time, scroll pace and coverage for a take" /></figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= PROMISE ======================= -->
+  <section>
+    <div class="wrap">
+      <div class="promise">
+        <div><h3>Runs on your computer</h3><p>Speech recognition is local. Your voice never leaves the machine, and voice follow works offline.</p></div>
+        <div><h3>No account, no tracking</h3><p>No sign-up, no telemetry, no analytics. Scripts live in one file on your disk.</p></div>
+        <div><h3>Open source, MIT</h3><p>Read the code, change it, ship it. Reko is built in the open on GitHub.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= PLATFORMS ======================= -->
+  <section id="platforms">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Linux, macOS and Windows</h2>
+        <p>One app everywhere, with the platform details handled honestly, including the one thing Linux can't do.</p>
+      </div>
+      <div class="table">
+        <table>
+          <thead><tr><th></th><th class="c">Linux</th><th class="c">macOS</th><th class="c">Windows</th></tr></thead>
+          <tbody>
+            <tr><td>Floating prompter, always on top</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+            <tr><td>Voice follow and sound mode</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+            <tr><td>Global shortcuts</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+            <tr><td>Hidden from screen sharing</td><td class="c no">—</td><td class="c yes">Mostly</td><td class="c yes">✓</td></tr>
+            <tr><td>Floats over full-screen apps, wraps the notch</td><td class="c no">—</td><td class="c yes">✓</td><td class="c no">—</td></tr>
+            <tr><td>Phone remote, controllers, clickers</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          </tbody>
+        </table>
+        <div class="note">Linux has no way to hide a single window from capture, so share one window instead of your whole screen. On macOS 15 and later, some capture apps can still see the prompter.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= FAQ ======================= -->
+  <section id="faq">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Questions</h2>
+        <p>Something not covered here? <a href="https://github.com/shashwat558/reko/issues" style="text-decoration:underline;text-underline-offset:3px">Ask on GitHub</a>.</p>
+      </div>
+      <div class="faq">
+        <details><summary>Is Reko really free?</summary><div class="a">Yes. It's MIT licensed, with no paid tier, no account and no limits. The only thing that can cost money is the optional Rewrite feature, which uses your own Anthropic API key, typically a few cents per script.</div></details>
+        <details><summary>Does voice follow need the internet?</summary><div class="a">Only once, to download the speech model for your language (about 120 MB for English). After that it works fully offline, and your audio never leaves your computer.</div></details>
+        <details><summary>Will people on my call see the prompter?</summary><div class="a">On Windows, no: it's hidden from Zoom, Teams, Meet, OBS and screen recorders. On macOS it's hidden from most apps, though on macOS 15 and later some capture apps can still see it. Linux has no way to hide a single window, so share one window instead of your whole screen.</div></details>
+        <details><summary>Which languages does it understand?</summary><div class="a">Voice follow is tested in English. Spanish, French, German, Russian, Bengali, Chinese, Korean, Japanese, Arabic, Indonesian, Thai and Vietnamese are experimental: the speech models run, but following a script in them hasn't been verified yet. Sound mode, which scrolls while you talk, works in any language.</div></details>
+        <details><summary>Can I control it without touching the keyboard?</summary><div class="a">Yes: from your phone (scan a QR code, nothing to install), a Bluetooth presentation clicker, a game controller, or your voice, by saying “go back” or “go to the top”.</div></details>
+        <details><summary>Where do I download it?</summary><div class="a">Signed installers for Linux, macOS and Windows are the next milestone. Until then, Reko <a href="https://github.com/shashwat558/reko#building-from-source">builds from source</a> in a few minutes.</div></details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= GET ======================= -->
+  <section id="get" class="final">
+    <div class="wrap">
+      <div class="field meadow"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span><span class="blob b5"></span>
+        <div class="card">
+          <h3>Get Reko</h3>
+          <p>Installers for every platform are on the way. Until then, Reko builds from source in a few minutes.</p>
+          <pre>git clone https://github.com/shashwat558/reko
+cd reko && npm install
+npm run tauri build</pre>
+          <div class="row">
+            <a class="pill dark" href="https://github.com/shashwat558/reko#building-from-source">Build instructions</a>
+            <a class="pill" href="https://github.com/shashwat558/reko">View on GitHub</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="assets/logo.svg" alt="" />Reko</a>
+    <span>Free and open source, MIT licensed.</span>
+    <div class="links">
+      <a href="https://github.com/shashwat558/reko">GitHub</a>
+      <a href="https://github.com/shashwat558/reko#privacy">Privacy</a>
+      <a href="https://github.com/shashwat558/reko/issues">Report a bug</a>
+    </div>
+  </div>
+  <div class="wordmark" aria-hidden="true">Reko</div>
+</footer>
+
+<a class="float" href="https://github.com/shashwat558/reko"><span class="orb"></span>Star on GitHub</a>
+
+<script>
+  // ---- hero tabs -------------------------------------------------------------
+  const TABS = {
+    voice: {
+      title: "Follows your voice",
+      body: "Reko listens on your computer and keeps the line you're reading on the reading line. Pause and it waits. Skip a sentence and it catches up.",
+      link: ["How it works", "#voice"], mode: "voice",
+    },
+    sound: {
+      title: "Moves while you talk",
+      body: "No speech model needed: the prompter scrolls while it hears you and stops when you stop. Works in every language, even with a noisy mic.",
+      link: ["How it works", "#voice"], mode: "sound",
+    },
+    constant: {
+      title: "Smooth, steady, adjustable",
+      body: "A countdown, eased starts and stops, and fine speed control. Press Ctrl+Alt+Space from any app to start or pause.",
+      link: ["All shortcuts", "https://github.com/shashwat558/reko#controls"], mode: "constant",
+    },
+    remote: { shot: "shot-remote" },
+    stats: { shot: "shot-stats" },
+    rewrite: { shot: "shot-rewrite" },
+  };
+
+  const stage = document.getElementById("stage");
+  const prompter = document.getElementById("prompter");
+  const tabs = [...document.querySelectorAll(".tab")];
+  let mode = "voice";
+
+  const card = document.getElementById("card");
+  const tabInd = document.querySelector(".tab-ind");
+  const segInd = document.querySelector(".seg-ind");
+  const MODE_LABEL = { voice: "Voice · English", sound: "Sound · any language", constant: "Constant · speed 4" };
+
+  function slide(ind, el) {
+    if (!ind || !el) return;
+    ind.style.left = el.offsetLeft + "px";
+    ind.style.width = el.offsetWidth + "px";
+  }
+  function slideAll() {
+    slide(tabInd, document.querySelector('.tab[aria-selected="true"]'));
+    slide(segInd, document.querySelector('.seg button[aria-pressed="true"]'));
+  }
+
+  let swapTimer = 0;
+  function showTab(id, first) {
+    const t = TABS[id];
+    const btn = tabs.find((b) => b.dataset.tab === id);
+    tabs.forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+    slide(tabInd, btn);
+    const bar = btn.parentElement;
+    if (!first && bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: btn.offsetLeft - 24, behavior: "smooth" });
+    const wasHidden = card.hidden;
+    ["shot-remote", "shot-stats", "shot-rewrite"].forEach((s) => (document.getElementById(s).hidden = s !== t.shot));
+    prompter.hidden = !!t.shot;
+    document.querySelector(".camera").hidden = !!t.shot;
+    card.hidden = !!t.shot;
+    document.querySelector(".seg").style.visibility = t.shot ? "hidden" : "visible";
+    if (t.shot) return;
+    const fill = () => {
+      document.getElementById("card-title").textContent = t.title;
+      document.getElementById("card-body").textContent = t.body;
+      const a = document.getElementById("card-link");
+      a.textContent = t.link[0];
+      a.href = t.link[1];
+      document.getElementById("pmode").textContent = MODE_LABEL[t.mode];
+    };
+    clearTimeout(swapTimer);
+    if (first || wasHidden) fill();
+    else {
+      card.classList.add("swap");
+      swapTimer = setTimeout(() => { fill(); card.classList.remove("swap"); }, 190);
+    }
+    if (t.mode !== mode) { mode = t.mode; restart(); }
+  }
+  tabs.forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+  document.querySelectorAll(".seg button").forEach((b) =>
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      slide(segInd, b);
+      stage.classList.toggle("full", b.dataset.place === "full");
+      setTimeout(place, 600);
+    }),
+  );
+
+  // ---- the animated prompter ---------------------------------------------------
+  const SCRIPT = [
+    ["h", "Opening"],
+    ["t", "Good evening, everyone. Thank you for being here tonight."],
+    ["n", "[smile]"],
+    ["t", "Three years ago, this was an idea on a napkin. Tonight, it's a team of forty people and a product used in ninety countries."],
+    ["h", "The year"],
+    ["t", "So let me tell you what we learned, what surprised us, and what comes next."],
+  ];
+  const ptext = document.getElementById("ptext");
+  const pline = document.getElementById("pline");
+  const status = document.getElementById("pstatus");
+  const bars = [...document.querySelectorAll("#meter i")];
+  let words = [];
+  let cur = -1;
+  let timer = 0;
+  let offset = 0;
+
+  function build() {
+    ptext.innerHTML = "";
+    for (const [kind, text] of SCRIPT) {
+      if (kind === "h") {
+        const h = document.createElement("span");
+        h.className = "h";
+        h.textContent = text;
+        ptext.append(h);
+      } else if (kind === "n") {
+        const n = document.createElement("span");
+        n.className = "note";
+        n.textContent = text + " ";
+        ptext.append(n, document.createElement("br"));
+      } else {
+        for (const w of text.split(" ")) {
+          const s = document.createElement("span");
+          s.className = "w";
+          s.textContent = w;
+          ptext.append(s, " ");
+        }
+        ptext.append(document.createElement("br"));
+      }
+    }
+    words = [...ptext.querySelectorAll(".w")];
+  }
+
+  function lineY() { return Math.round(prompter.clientHeight * (stage.classList.contains("full") ? 0.3 : 0.36)); }
+
+  function place() {
+    const y = lineY();
+    const el = words[Math.max(0, cur)];
+    const lh = parseFloat(getComputedStyle(ptext).lineHeight);
+    offset = el ? el.offsetTop : 0;
+    ptext.style.transform = `translateY(${y - offset - lh * 0.15}px)`;
+    pline.style.top = `${y + lh * 0.5 - 8}px`;
+  }
+
+  function level(on) {
+    bars.forEach((b) => (b.style.height = on ? `${3 + Math.random() * 9}px` : "3px"));
+  }
+
+  function step() {
+    // A speaker's rhythm: steady words, a breath at commas, a pause at full stops.
+    cur++;
+    if (cur >= words.length) {
+      setTimeout(restart, 1800);
+      level(false);
+      status.textContent = mode === "constant" ? "End" : "Done";
+      return;
+    }
+    words.forEach((w, i) => {
+      w.classList.toggle("read", i < cur);
+      w.classList.toggle("cur", i === cur && mode === "voice");
+    });
+    place();
+    const w = words[cur].textContent;
+    const talking = mode !== "constant";
+    level(talking);
+    status.textContent = mode === "voice" ? "Listening" : mode === "sound" ? "Talking" : `${Math.max(0, Math.round((words.length - cur) / 2.3))}s left`;
+    let delay = mode === "constant" ? 330 : 300 + Math.random() * 90;
+    if (mode !== "constant" && /[.!?]$/.test(w)) {
+      delay += 900;
+      setTimeout(() => {
+        level(false);
+        status.textContent = mode === "voice" ? "Waiting for you" : "Paused";
+      }, 320);
+    } else if (mode !== "constant" && /,$/.test(w)) delay += 260;
+    timer = setTimeout(step, delay);
+  }
+
+  function restart() {
+    clearTimeout(timer);
+    cur = -1;
+    words.forEach((w) => w.classList.remove("read", "cur"));
+    place();
+    timer = setTimeout(step, 700);
+  }
+
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  build();
+  showTab("voice", true);
+  slideAll();
+  document.fonts?.ready.then(slideAll);
+  if (reduce) {
+    cur = 8;
+    words.forEach((w, i) => w.classList.toggle("read", i < cur));
+    place();
+  } else {
+    restart();
+  }
+  addEventListener("resize", () => { place(); slideAll(); });
+
+  // ---- scroll reveal ------------------------------------------------------------
+  const revealables = [...document.querySelectorAll("section .section-head, .feature, .show > *, .promise, .table, .final .field, .faq, .marquee, .wordmark")];
+  revealables.forEach((el) => {
+    el.classList.add("reveal");
+    const sibs = [...el.parentElement.children].filter((c) => revealables.includes(c));
+    el.style.setProperty("--d", (sibs.indexOf(el) % 3) * 0.1 + "s");
+  });
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      const el = e.target;
+      el.classList.add("in", "seen");
+      io.unobserve(el);
+      // Hand back to the element's own hover transitions once it's in.
+      setTimeout(() => { el.classList.remove("reveal", "in"); el.style.removeProperty("--d"); }, 1400);
+    }
+  }, { threshold: 0.15, rootMargin: "0px 0px -6% 0px" });
+  revealables.forEach((el) => io.observe(el));
+
+  // ---- the little boxes inside the feature cards --------------------------------
+  const heard = [...document.querySelectorAll(".heard .w")];
+  const paceBars = [...document.querySelectorAll("#bars i")];
+  const wpm = document.getElementById("wpm");
+  const phLeft = document.getElementById("ph-left");
+  const fmt = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+
+  function setBars() {
+    const base = 136 + Math.round(Math.random() * 12);
+    wpm.textContent = base;
+    paceBars.forEach((b) => (b.style.height = `${35 + Math.random() * 60}%`));
+  }
+
+  function rewrite() {
+    const n = document.getElementById("rw-n");
+    const tt = document.getElementById("rw-t");
+    const bar = document.getElementById("rw-bar");
+    const t0 = performance.now();
+    const frame = (now) => {
+      const k = Math.min(1, (now - t0) / 2600);
+      const e = 1 - Math.pow(1 - k, 3);
+      const words = Math.round(412 - 32 * e);
+      n.textContent = words;
+      tt.textContent = fmt(Math.round((words / 140) * 60));
+      bar.style.width = e * 100 + "%";
+      if (k < 1) requestAnimationFrame(frame);
+      else setTimeout(() => { bar.style.width = "0"; n.textContent = "412"; tt.textContent = "2:57"; setTimeout(rewrite, 900); }, 2800);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  if (reduce) {
+    heard.forEach((w, i) => w.classList.toggle("read", i < 3));
+    heard[3].classList.add("cur");
+    setBars();
+  } else {
+    let hi = 0;
+    setInterval(() => {
+      heard.forEach((w, i) => { w.classList.toggle("read", i < hi); w.classList.toggle("cur", i === hi); });
+      hi = (hi + 1) % (heard.length + 3);
+    }, 430);
+    let left = 82;
+    setInterval(() => { left = left > 0 ? left - 1 : 82; phLeft.textContent = fmt(left); }, 1000);
+    setTimeout(setBars, 400);
+    setInterval(setBars, 1700);
+    rewrite();
+  }
+
+  // Hairline under the nav once the page scrolls.
+  const nav = document.getElementById("nav");
+  addEventListener("scroll", () => nav.classList.toggle("scrolled", scrollY > 8), { passive: true });
+</script>
+</body>
+</html>

@@ -309,7 +309,10 @@
 <div class="app">
   <header class="titlebar" role="toolbar" tabindex="-1" data-tauri-drag-region ondblclick={() => win.toggleMaximize()}>
     <div class="brand" data-tauri-drag-region>
-      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="10" height="2" rx="1" fill="currentColor" opacity=".35"/><rect x="6" y="11" width="13" height="2" rx="1" fill="currentColor"/><rect x="6" y="16" width="9" height="2" rx="1" fill="currentColor" opacity=".35"/><path d="M2.5 10l2.5 2-2.5 2z" fill="#f5a524"/></svg>
+      <svg width="17" height="17" viewBox="40 40 432 432" aria-hidden="true">
+        <mask id="reko-mark"><rect x="0" y="0" width="512" height="512" fill="#fff" /><g stroke="#000" stroke-width="28" stroke-linecap="round"><path d="M182 256 H330" /><path d="M182 308 H330" /><path d="M182 360 H278" /></g></mask>
+        <path d="M 74 200 L 112 86 L 222 182 L 290 182 L 400 86 L 438 200 L 380 404 Q 256 428 132 404 Z" fill="currentColor" stroke="currentColor" stroke-width="40" stroke-linejoin="round" mask="url(#reko-mark)" />
+      </svg>
       Reko
     </div>
     <div class="win-btns">
