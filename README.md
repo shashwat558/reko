@@ -58,7 +58,7 @@ Pick a language in the app under Scroll mode → Voice. Reko downloads it once a
 
 Sound mode uses Silero VAD (MIT). Models are stored in `~/.local/share/reko/models/`.
 
-Command-line checks: `reko --install-model <id>`, `reko --voice-test <id> <file.wav> "script text"`, `reko --mic-test`.
+Command-line checks: `reko --install-model <id>`, `reko --voice-test <id> <file.wav> "script text"`, `reko --mic-test [seconds]` (live mic level and talking/quiet decisions), `reko --gate-test <16kHz.wav>`.
 
 ## Linux notes
 

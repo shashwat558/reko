@@ -286,8 +286,12 @@ pub fn install_model_cli(id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn mic_test() -> anyhow::Result<()> {
-    voice::mic_test()
+pub fn gate_test(wav: &str) -> anyhow::Result<()> {
+    voice::gate_test(wav)
+}
+
+pub fn mic_test(secs: u64) -> anyhow::Result<()> {
+    voice::mic_test(secs)
 }
 
 /// `reko --voice-test <model id> <file.wav> [script text]`

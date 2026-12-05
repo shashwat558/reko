@@ -298,6 +298,15 @@ pub fn install_with(id: &str, progress: &dyn Fn(u64, u64, &str)) -> Result<()> {
     Ok(())
 }
 
+/// Fetch only the voice-activity model (for sound mode).
+pub fn ensure_vad() -> Result<()> {
+    if vad_path().exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(models_dir())?;
+    download(&|_, _, _| {}, &format!("{BASE}/{VAD_FILE}"), &vad_path())
+}
+
 pub fn remove(id: &str) -> Result<()> {
     find(id).context("unknown model")?;
     let dir = models_dir().join(id);

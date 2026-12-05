@@ -9,8 +9,14 @@ fn main() {
         }
         return;
     }
+    if args.get(1).map(String::as_str) == Some("--gate-test") {
+        if let Err(e) = reko_lib::gate_test(args.get(2).map(String::as_str).unwrap_or("")) {
+            eprintln!("gate test failed: {e:#}");
+        }
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("--mic-test") {
-        if let Err(e) = reko_lib::mic_test() {
+        if let Err(e) = reko_lib::mic_test(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(5)) {
             eprintln!("mic test failed: {e:#}");
         }
         return;

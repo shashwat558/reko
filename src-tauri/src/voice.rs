@@ -65,6 +65,89 @@ pub struct StartOptions {
     pub commands: bool,
 }
 
+/// One-pole high-pass filter (~70 Hz at 16 kHz): removes DC offset and the
+/// thump some laptop mics give when they open.
+pub struct HighPass {
+    prev_in: f32,
+    prev_out: f32,
+}
+
+impl HighPass {
+    pub fn new() -> Self {
+        HighPass { prev_in: 0.0, prev_out: 0.0 }
+    }
+    pub fn process(&mut self, x: &mut [f32]) {
+        const A: f32 = 0.973;
+        for s in x.iter_mut() {
+            let y = A * (self.prev_out + *s - self.prev_in);
+            self.prev_in = *s;
+            self.prev_out = y;
+            *s = y;
+        }
+    }
+}
+
+/// Decides "talking or not" from loudness alone, for when the voice-activity
+/// model isn't available. The noise floor is the quietest level seen over the
+/// last 2.5 s (speech always has gaps in that span, so it measures the room,
+/// and it follows a fan turning on); anything clearly above it is speech.
+pub struct LoudnessGate {
+    smooth: f32,
+    block_min: f32,
+    block_ms: f32,
+    history: std::collections::VecDeque<f32>,
+    hold_ms: f32,
+    /// Audio to skip while the mic settles after opening.
+    warmup_ms: f32,
+}
+
+const GATE_BLOCK_MS: f32 = 100.0;
+const GATE_WINDOW: usize = 25; // × 100 ms
+
+impl LoudnessGate {
+    pub fn new() -> Self {
+        LoudnessGate { smooth: 0.0, block_min: f32::MAX, block_ms: 0.0, history: Default::default(), hold_ms: 0.0, warmup_ms: 600.0 }
+    }
+
+    fn floor(&self) -> Option<f32> {
+        let m = self.history.iter().copied().fold(self.block_min, f32::min);
+        (self.history.len() >= 3 && m < f32::MAX).then_some(m)
+    }
+
+    /// Feed one chunk (16 kHz mono); returns whether the person is talking.
+    pub fn push(&mut self, chunk: &[f32]) -> bool {
+        let ms = chunk.len() as f32 / 16.0;
+        let rms = if chunk.is_empty() { 0.0 } else { (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32).sqrt() };
+        if rms < 1e-5 {
+            // Digital silence (muted or still opening): no information.
+            return self.hold_ms > 0.0;
+        }
+        if self.warmup_ms > 0.0 {
+            self.warmup_ms -= ms;
+            return false;
+        }
+        // ~60 ms smoothing so single clicks don't count.
+        if self.smooth == 0.0 {
+            self.smooth = rms;
+        }
+        self.smooth += (rms - self.smooth) * (ms / 60.0).min(1.0);
+        self.block_min = self.block_min.min(self.smooth);
+        self.block_ms += ms;
+        if self.block_ms >= GATE_BLOCK_MS {
+            self.history.push_back(self.block_min);
+            if self.history.len() > GATE_WINDOW {
+                self.history.pop_front();
+            }
+            self.block_min = f32::MAX;
+            self.block_ms = 0.0;
+        }
+        let Some(floor) = self.floor() else { return false };
+        let talking = self.smooth > (floor * 2.5).max(0.003);
+        self.hold_ms = if talking { 450.0 } else { (self.hold_ms - ms).max(0.0) };
+        self.hold_ms > 0.0
+    }
+}
+
 enum Msg {
     SetWord(usize),
     Stop,
@@ -98,6 +181,12 @@ pub fn start(app: AppHandle, opts: StartOptions) -> Result<Session> {
     } else {
         None
     };
+    if opts.mode == Mode::Sound && !models::vad_path().exists() {
+        // Tiny (0.6 MB); without it we fall back to loudness.
+        if let Err(e) = models::ensure_vad() {
+            log::info!("couldn't fetch the voice-activity model: {e:#}");
+        }
+    }
     let vad = build_vad();
     if opts.mode == Mode::Sound && vad.is_none() {
         log::info!("voice-activity model missing; sound mode uses loudness only");
@@ -231,9 +320,9 @@ fn worker(
     let mut last_level = Instant::now();
     let mut speaking = false;
     let mut last_text = String::new();
-    // Loudness fallback when the VAD model is missing.
-    let mut noise_floor = 0.01f32;
-    let mut loud_until = Instant::now();
+    let mut gate = LoudnessGate::new();
+    let mut hp = HighPass::new();
+    let started = Instant::now();
 
     let _ = app.emit("reko:listening", true);
     loop {
@@ -247,7 +336,7 @@ fn worker(
                 }
             }
         }
-        let chunk = match audio.recv_timeout(Duration::from_millis(100)) {
+        let mut chunk = match audio.recv_timeout(Duration::from_millis(100)) {
             Ok(c) => c,
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => {
@@ -258,6 +347,11 @@ fn worker(
         };
         if chunk.is_empty() {
             continue;
+        }
+        hp.process(&mut chunk);
+        // Some mics thump for a moment after opening; don't let that count.
+        if started.elapsed() < Duration::from_millis(250) {
+            chunk.iter_mut().for_each(|s| *s = 0.0);
         }
         if log::log_enabled!(log::Level::Trace) {
             log::trace!("chunk {} samples, queue {}", chunk.len(), audio.len());
@@ -285,13 +379,7 @@ fn worker(
             }
             v.detected()
         } else {
-            if rms < noise_floor * 2.0 {
-                noise_floor = noise_floor * 0.995 + rms * 0.005;
-            }
-            if rms > (noise_floor * 3.5).max(0.012) {
-                loud_until = Instant::now() + Duration::from_millis(350);
-            }
-            Instant::now() < loud_until
+            gate.push(&chunk)
         };
         if now_speaking != speaking {
             speaking = now_speaking;
@@ -366,17 +454,137 @@ pub fn file_test(model: &str, wav: &str, script: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Print microphone chunk timing for a few seconds: `reko --mic-test`.
-pub fn mic_test() -> Result<()> {
-    let (tx, rx) = bounded::<Vec<f32>>(64);
+/// Print loudness and talking/quiet decisions for a few seconds: `reko --mic-test [seconds]`.
+pub fn mic_test(secs: u64) -> Result<()> {
+    let (tx, rx) = bounded::<Vec<f32>>(256);
     let _stream = open_stream(None, tx)?;
+    let vad = build_vad();
+    let mut gate = LoudnessGate::new();
+    let mut hp = HighPass::new();
     let t0 = Instant::now();
-    let mut n = 0;
-    while t0.elapsed() < Duration::from_secs(3) {
-        if let Ok(c) = rx.recv_timeout(Duration::from_millis(500)) {
-            n += c.len();
-            println!("{:>6.3}s chunk {:>5} samples (16 kHz total {:.2}s)", t0.elapsed().as_secs_f32(), c.len(), n as f32 / RATE as f32);
+    let (mut acc, mut g_on, mut v_on, mut n) = (Vec::new(), 0, 0, 0);
+    while t0.elapsed() < Duration::from_secs(secs) {
+        let Ok(mut c) = rx.recv_timeout(Duration::from_millis(500)) else { continue };
+        hp.process(&mut c);
+        if t0.elapsed() < Duration::from_millis(250) {
+            c.iter_mut().for_each(|s| *s = 0.0);
+        }
+        n += 1;
+        if gate.push(&c) {
+            g_on += 1;
+        }
+        if let Some(v) = &vad {
+            v.accept_waveform(&c);
+            while !v.is_empty() {
+                v.pop();
+            }
+            if v.detected() {
+                v_on += 1;
+            }
+        }
+        acc.extend(c);
+        if acc.len() >= 8000 {
+            let rms = (acc.iter().map(|s| s * s).sum::<f32>() / acc.len() as f32).sqrt();
+            println!(
+                "{:>5.1}s {:>6.1} dBFS  loudness: {:>3}% talking  voice-detector: {}",
+                t0.elapsed().as_secs_f32(),
+                20.0 * rms.max(1e-7).log10(),
+                g_on * 100 / n.max(1),
+                if vad.is_some() { format!("{}% talking", v_on * 100 / n.max(1)) } else { "not installed".into() }
+            );
+            acc.clear();
+            (g_on, v_on, n) = (0, 0, 0);
         }
     }
     Ok(())
+}
+
+/// Run a 16 kHz WAV through the talking/quiet detectors: `reko --gate-test <file.wav>`.
+pub fn gate_test(wav: &str) -> Result<()> {
+    let w = sherpa_onnx::Wave::read(wav).context("reading wav")?;
+    anyhow::ensure!(w.sample_rate() == RATE, "needs 16 kHz audio");
+    let vad = build_vad();
+    let mut gate = LoudnessGate::new();
+    let mut hp = HighPass::new();
+    let mut line = String::new();
+    for (i, c) in w.samples().chunks(160).enumerate() {
+        let mut c = c.to_vec();
+        hp.process(&mut c);
+        let g = gate.push(&c);
+        let v = vad.as_ref().map(|v| {
+            v.accept_waveform(&c);
+            while !v.is_empty() {
+                v.pop();
+            }
+            v.detected()
+        });
+        if i % 10 == 0 {
+            line.push(match (g, v) {
+                (true, Some(true)) => 'B',
+                (true, _) => 'L',
+                (false, Some(true)) => 'V',
+                _ => '.',
+            });
+        }
+    }
+    println!("{line}");
+    println!("one char per 100 ms · L = loudness says talking · V = voice detector says talking · B = both");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Deterministic noise in [-a, a].
+    fn noise(n: usize, a: f32, seed: &mut u32) -> Vec<f32> {
+        (0..n)
+            .map(|_| {
+                *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                ((*seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0) * a
+            })
+            .collect()
+    }
+
+    fn run(gate: &mut LoudnessGate, secs: f32, amp: f32, seed: &mut u32) -> Vec<bool> {
+        let chunks = (secs * 100.0) as usize; // 10 ms chunks
+        (0..chunks).map(|_| gate.push(&noise(160, amp, seed))).collect()
+    }
+
+    #[test]
+    fn noisy_mic_stops_when_quiet() {
+        // A laptop mic like the one this was tuned on: loud constant hiss.
+        let mut g = LoudnessGate::new();
+        let mut seed = 7;
+        let warm = run(&mut g, 1.0, 0.12, &mut seed); // ~0.07 rms room noise
+        assert!(warm.iter().skip(60).all(|t| !t), "room noise alone is not talking");
+        // Speech: syllables with short gaps between words.
+        let mut talk = Vec::new();
+        for _ in 0..5 {
+            talk.extend(run(&mut g, 0.32, 0.6, &mut seed));
+            talk.extend(run(&mut g, 0.08, 0.12, &mut seed));
+        }
+        assert!(talk.iter().skip(10).filter(|t| **t).count() > 180, "speech is detected");
+        let after = run(&mut g, 1.5, 0.12, &mut seed);
+        assert!(after.iter().skip(60).all(|t| !t), "stops shortly after speech ends");
+    }
+
+    #[test]
+    fn adapts_to_louder_room() {
+        let mut g = LoudnessGate::new();
+        let mut seed = 3;
+        run(&mut g, 1.0, 0.01, &mut seed);
+        // A fan turns on: briefly looks like talking, then settles.
+        let fan = run(&mut g, 8.0, 0.08, &mut seed);
+        let bad: Vec<usize> = fan.iter().enumerate().skip(330).filter(|(_, t)| **t).map(|(i, _)| i).collect();
+        assert!(bad.is_empty(), "steady new noise stops counting as speech: {:?}", &bad[..bad.len().min(10)]);
+    }
+
+    #[test]
+    fn high_pass_removes_offset() {
+        let mut hp = HighPass::new();
+        let mut x = vec![-1.0f32; 16000];
+        hp.process(&mut x);
+        assert!(x[8000..].iter().all(|s| s.abs() < 0.01));
+    }
 }
