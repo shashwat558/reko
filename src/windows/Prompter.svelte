@@ -174,6 +174,51 @@
     if (!take && script) take = new Take(settings.mode, parsed.words, settings.wpm, wordAt(pos));
   }
 
+  // ---- camera recording (the recorder window drives this) -----------------------
+
+  let recCount = $state(0);
+  let recording = $state(false);
+  let recElapsed = $state(0);
+  let recTimer: ReturnType<typeof setInterval> | undefined;
+  let recTake: Take | null = null;
+  let recStartedPrompter = false;
+
+  function onRecState(p: { state: "countdown" | "recording" | "idle"; n?: number; startedAt?: number }) {
+    if (p.state === "countdown") {
+      recCount = p.n ?? 0;
+      return;
+    }
+    recCount = 0;
+    if (p.state === "recording") {
+      recording = true;
+      const t0 = p.startedAt ?? Date.now();
+      recElapsed = 0;
+      clearInterval(recTimer);
+      recTimer = setInterval(() => (recElapsed = Math.floor((Date.now() - t0) / 1000)), 250);
+      recStartedPrompter = false;
+      if (settings.recStartPrompter && !playing && !listening) {
+        // A recording is its own take.
+        endTake();
+        play(true);
+        recStartedPrompter = true;
+      } else beginTake();
+      recTake = take;
+    } else {
+      if (recording && recStartedPrompter) pause();
+      recording = false;
+      clearInterval(recTimer);
+    }
+  }
+
+  function onRecSaved(path: string) {
+    const t = recTake;
+    recTake = null;
+    if (!t || !script) return;
+    t.recording = path;
+    const s = t.summary();
+    if (s) api.saveRehearsal(t.id, script.id, t.started, s).catch(() => {});
+  }
+
   function saveTake() {
     const s = take?.summary();
     if (take && s && script) api.saveRehearsal(take.id, script.id, take.started, s).catch(() => {});
@@ -328,7 +373,7 @@
     }
   });
 
-  function play() {
+  function play(skipCountdown = false) {
     if (settings.mode !== "constant") {
       if (pos >= maxPos - 1) {
         endTake();
@@ -349,7 +394,7 @@
     }
     beginTake();
     playing = true;
-    if (settings.countdown > 0 && pos < 1) {
+    if (!skipCountdown && settings.countdown > 0 && pos < 1) {
       countdown = settings.countdown;
       countdownTimer = setInterval(() => {
         countdown -= 1;
@@ -559,6 +604,8 @@
       }),
     );
     unlisten.push(listen<string>("reko:action", (e) => runAction(e.payload)));
+    unlisten.push(listen<{ state: "countdown" | "recording" | "idle"; n?: number; startedAt?: number }>("reko:rec-state", (e) => onRecState(e.payload)));
+    unlisten.push(listen<string>("reko:rec-saved", (e) => onRecSaved(e.payload)));
     unlisten.push(listen<boolean>("reko:locked", (e) => (locked = e.payload)));
     unlisten.push(listen<{ word: number }>("reko:follow", (e) => listening && onFollow(e.payload.word)));
     unlisten.push(
@@ -677,6 +724,14 @@
 
   {#if countdown > 0}
     <div class="countdown">{countdown}</div>
+  {:else if recCount > 0}
+    <div class="countdown rec-count"><span>{recCount}</span><small>Recording starts</small></div>
+  {/if}
+
+  {#if recording}
+    <div class="rec-badge" style:top="{8 + notchH}px" title="Recording">
+      <span class="rec-dot"></span><span class="tnum">{Math.floor(recElapsed / 60)}:{String(recElapsed % 60).padStart(2, "0")}</span>
+    </div>
   {/if}
 
   {#if !locked}
@@ -871,6 +926,43 @@
     background: rgb(0 0 0 / 0.45);
     font-variant-numeric: tabular-nums;
     pointer-events: none;
+  }
+
+  .rec-count {
+    align-content: center;
+    gap: 6px;
+  }
+  .rec-count small {
+    font-size: 13px;
+    font-weight: 500;
+    color: rgb(255 255 255 / 0.75);
+  }
+  .rec-badge {
+    position: absolute;
+    right: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgb(0 0 0 / 0.55);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    pointer-events: none;
+    z-index: 3;
+  }
+  .rec-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #e5484d;
+    animation: rec-blink 1.2s ease-in-out infinite;
+  }
+  @keyframes rec-blink {
+    50% {
+      opacity: 0.35;
+    }
   }
 
   .toolbar {

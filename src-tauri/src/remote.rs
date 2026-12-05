@@ -179,7 +179,7 @@ enum FromPhone {
     Seek { fraction: f64 },
 }
 
-const ALLOWED_ACTIONS: &[&str] = &["toggle", "pause", "faster", "slower", "back", "forward", "restart", "end", "mode", "visibility", "lock"];
+const ALLOWED_ACTIONS: &[&str] = &["toggle", "pause", "faster", "slower", "back", "forward", "restart", "end", "mode", "visibility", "lock", "record"];
 const ALLOWED_SETTINGS: &[&str] = &["speed", "fontSize", "mirrorX", "mirrorY", "mode"];
 
 async fn client(socket: WebSocket, sh: Arc<Shared>) {

@@ -33,6 +33,8 @@ export interface TakeSummary {
   backJumps: number;
   finished: boolean;
   targetWpm: number;
+  /** Video file recorded during this take, if any. */
+  recording?: string;
 }
 
 export const PACE_STEP = 15;
@@ -52,6 +54,8 @@ export class Take {
   private windowWords = 0;
   private pace: number[] = [];
   private backJumps = 0;
+  /** Set when this take was recorded on camera. */
+  recording: string | undefined;
 
   constructor(
     readonly mode: Mode,
@@ -104,7 +108,8 @@ export class Take {
 
   summary(): TakeSummary | null {
     const wordsRead = this.reached.reduce((n, r) => n + r, 0);
-    if (this.activeMs < MIN_ACTIVE_MS || wordsRead < MIN_WORDS) return null;
+    // Recorded takes are always kept, however short: the video exists either way.
+    if (!this.recording && (this.activeMs < MIN_ACTIVE_MS || wordsRead < MIN_WORDS)) return null;
     // Skipped: unread runs between the first and last words you read.
     const first = this.reached.indexOf(1);
     const lastRead = this.reached.lastIndexOf(1);
@@ -130,13 +135,14 @@ export class Take {
       speakingMs: Math.round(this.speakingMs),
       totalWords: this.words.length,
       wordsRead,
-      wpm: Math.round((wordsRead / this.activeMs) * 60_000),
+      wpm: this.activeMs > 0 ? Math.round((wordsRead / this.activeMs) * 60_000) : 0,
       pace,
       paceStep: PACE_STEP,
       skipped,
       backJumps: this.backJumps,
       finished: lastRead >= this.words.length - 3,
       targetWpm: this.targetWpm,
+      ...(this.recording ? { recording: this.recording } : {}),
     };
   }
 }

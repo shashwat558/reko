@@ -7,7 +7,7 @@
   import Icon from "../../lib/Icon.svelte";
   import VoiceSection from "./VoiceSection.svelte";
 
-  let { canStart, prompterOpen, onStart }: { canStart: boolean; prompterOpen: boolean; onStart: () => void } = $props();
+  let { canStart, prompterOpen, onStart, onRecord }: { canStart: boolean; prompterOpen: boolean; onStart: () => void; onRecord: () => void } = $props();
 
   let monitors = $state<MonitorInfo[]>([]);
   let capture = $state<{ support: "full" | "partial" | "none"; enabled: boolean } | null>(null);
@@ -67,6 +67,9 @@
     <button class="btn primary lg wide" disabled={!canStart} onclick={onStart}>
       <Icon name="play" size={14} />
       {prompterOpen ? "Show in prompter" : "Start prompter"}
+    </button>
+    <button class="btn lg recbtn" disabled={!canStart} onclick={onRecord} title="Record yourself on camera with the script (Ctrl+R)">
+      <span class="dot"></span>
     </button>
   </div>
 
@@ -216,8 +219,28 @@
     background: var(--sidebar);
   }
   .start {
+    display: flex;
+    gap: 6px;
     padding: 12px;
     border-bottom: 1px solid var(--line);
+  }
+  .start .wide {
+    flex: 1;
+  }
+  .recbtn {
+    flex: none;
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .recbtn .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--rec);
+  }
+  .recbtn:disabled .dot {
+    opacity: 0.5;
   }
   .wide {
     width: 100%;

@@ -230,11 +230,21 @@
     prompterOpen = true;
   }
 
+  /** Open the prompter on this script and the recorder beside it. */
+  async function record() {
+    if (!selected) return;
+    await start();
+    await api.recOpen();
+  }
+
   function onKey(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key === "Enter") {
       e.preventDefault();
       start();
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === "r") {
+      e.preventDefault();
+      record();
     } else if (mod && e.key.toLowerCase() === "n") {
       e.preventDefault();
       newScript();
@@ -400,7 +410,7 @@
       {/if}
     </main>
 
-    <Inspector canStart={!!selected} {prompterOpen} onStart={start} />
+    <Inspector canStart={!!selected} {prompterOpen} onStart={start} onRecord={record} />
   </div>
 
   {#if toast}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Reko listens to your voice to scroll the script as you speak, and records your voice when you record yourself. Audio stays on your computer.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Reko uses your camera when you record yourself reading a script. Recordings are saved on your computer.</string>
+</dict>
+</plist>

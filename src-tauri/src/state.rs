@@ -23,6 +23,7 @@ pub struct AppState {
     pub downloading: Mutex<Option<String>>,
     pub docked: Mutex<bool>,
     pub remote: Mutex<Option<crate::remote::Remote>>,
+    pub recordings: crate::recorder::Recordings,
 }
 
 impl AppState {
@@ -37,6 +38,7 @@ impl AppState {
             downloading: Mutex::new(None),
             docked: Mutex::new(false),
             remote: Mutex::new(None),
+            recordings: Default::default(),
         }
     }
 }

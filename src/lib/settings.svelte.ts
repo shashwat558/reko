@@ -34,6 +34,14 @@ export interface PrompterSettings {
   showHeard: boolean;
   dockTop: boolean;
   aiModel: string;
+  /** Recorder: device ids ("" = default), height of the video, preview options. */
+  recCamera: string;
+  recMic: string;
+  recQuality: "720" | "1080";
+  recMirror: boolean;
+  recGrid: boolean;
+  recStartPrompter: boolean;
+  recNoise: boolean;
 }
 
 export const DEFAULTS: PrompterSettings = {
@@ -65,6 +73,13 @@ export const DEFAULTS: PrompterSettings = {
   showHeard: false,
   dockTop: false,
   aiModel: "claude-opus-5-5",
+  recCamera: "",
+  recMic: "",
+  recQuality: "1080",
+  recMirror: true,
+  recGrid: false,
+  recStartPrompter: true,
+  recNoise: false,
 };
 
 export const FONTS: Record<PrompterSettings["font"], { label: string; stack: string }> = {

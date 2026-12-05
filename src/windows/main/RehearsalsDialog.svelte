@@ -10,6 +10,7 @@
 
   let takes = $state<TakeSummary[]>([]);
   let selectedId = $state<string | null>(null);
+  let recError = $state("");
   let loaded = $state(false);
   let hover = $state<number | null>(null);
 
@@ -110,7 +111,7 @@
             <li>
               <button class="take" class:on={t.id === sel?.id} onclick={() => (selectedId = t.id!)}>
                 <span class="when">{when(t.started!)}</span>
-                <span class="meta tnum">{formatDuration(t.activeMs / 1000)} · {modeName[t.mode]}</span>
+                <span class="meta tnum">{formatDuration(t.activeMs / 1000)} · {modeName[t.mode]}{#if t.recording}<span class="recmark" title="Recorded on camera"></span>{/if}</span>
               </button>
             </li>
           {/each}
@@ -195,6 +196,16 @@
               {/if}
             </div>
 
+            {#if sel.recording}
+              <div class="recording">
+                <span class="recmark"></span>
+                <span class="rname" title={sel.recording}>{sel.recording.split(/[\\/]/).pop()}</span>
+                <button class="btn" onclick={() => sel?.recording && api.openPath(sel.recording).catch((e) => (recError = String(e)))}><Icon name="play" size={12} /> Play</button>
+                <button class="btn ghost" onclick={() => sel?.recording && api.revealPath(sel.recording)}><Icon name="folder" size={14} /> Show in folder</button>
+              </div>
+              {#if recError}<p class="muted small">{recError}</p>{/if}
+            {/if}
+
             <div class="actions">
               <button class="btn ghost" onclick={() => remove(sel.id!)}><Icon name="trash" size={14} /> Delete take</button>
             </div>
@@ -206,6 +217,37 @@
 </div>
 
 <style>
+  .recmark {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background: var(--rec);
+    vertical-align: 1px;
+  }
+  .recording {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: var(--r);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .recording .recmark {
+    margin: 0;
+    flex: none;
+  }
+  .rname {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-2);
+  }
   .scrim {
     position: fixed;
     inset: 0;

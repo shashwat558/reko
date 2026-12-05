@@ -7,6 +7,7 @@ mod import;
 mod macos;
 mod models;
 mod prompter;
+mod recorder;
 mod remote;
 mod state;
 mod store;
@@ -32,6 +33,10 @@ pub fn dispatch(app: &AppHandle, action: &str) {
         "lock" => prompter::toggle_locked(app),
         "close" => prompter::close(app),
         "show-main" => show_main(app),
+        "record" => recorder::toggle(app),
+        "recorder" => {
+            let _ = recorder::open(app);
+        }
         "remote" => {
             show_main(app);
             let _ = app.emit_to("main", "reko:show-remote", ());
@@ -383,6 +388,69 @@ fn platform_info() -> serde_json::Value {
     })
 }
 
+// ---- recording --------------------------------------------------------------
+
+#[tauri::command]
+fn rec_open(app: AppHandle) -> CmdResult<()> {
+    recorder::open(&app).map_err(err)
+}
+
+#[tauri::command]
+fn rec_begin(state: tauri::State<AppState>, name: String, ext: String) -> CmdResult<recorder::Started> {
+    state.recordings.begin(&name, &ext).map_err(err)
+}
+
+/// One encoded chunk, sent as raw bytes with the recording id in a header.
+#[tauri::command]
+fn rec_chunk(state: tauri::State<AppState>, request: tauri::ipc::Request<'_>) -> CmdResult<()> {
+    let id = request
+        .headers()
+        .get("x-rec-id")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("missing recording id")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw bytes".into());
+    };
+    state.recordings.write(id, bytes).map_err(err)
+}
+
+#[tauri::command]
+fn rec_end(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<recorder::Finished> {
+    let done = state.recordings.end(&id).map_err(err)?;
+    let _ = app.emit("reko:rec-saved", &done.path);
+    Ok(done)
+}
+
+#[tauri::command]
+fn rec_discard(state: tauri::State<AppState>, id: String) {
+    state.recordings.discard(&id);
+}
+
+#[tauri::command]
+fn rec_folder() -> String {
+    recorder::folder().to_string_lossy().into_owned()
+}
+
+#[tauri::command]
+fn open_path(path: String) -> CmdResult<()> {
+    recorder::open_path(&path).map_err(err)
+}
+
+#[tauri::command]
+fn reveal_path(path: String) -> CmdResult<()> {
+    recorder::reveal(&path).map_err(err)
+}
+
+#[tauri::command]
+fn delete_recording(path: String) -> CmdResult<()> {
+    // Only files Reko made, in its own folder.
+    let p = std::path::Path::new(&path);
+    if p.parent() != Some(recorder::folder().as_path()) {
+        return Err("not a Reko recording".into());
+    }
+    std::fs::remove_file(p).map_err(err)
+}
+
 // ---- app ------------------------------------------------------------------
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -392,10 +460,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let lock = MenuItem::with_id(app, "lock", "Lock / unlock prompter", true, None::<&str>)?;
     let close = MenuItem::with_id(app, "close", "Close prompter", true, None::<&str>)?;
     let remote = MenuItem::with_id(app, "remote", "Phone remote…", true, None::<&str>)?;
+    let record = MenuItem::with_id(app, "recorder", "Record…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Reko", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &remote, &sep, &toggle, &vis, &lock, &close, &sep2, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &record, &remote, &sep, &toggle, &vis, &lock, &close, &sep2, &quit])?;
     TrayIconBuilder::with_id("reko")
         .icon(app.default_window_icon().cloned().expect("icon"))
         .tooltip("Reko")
@@ -503,6 +572,15 @@ pub fn run() {
             get_setting,
             set_setting,
             open_prompter,
+            rec_open,
+            rec_begin,
+            rec_chunk,
+            rec_end,
+            rec_discard,
+            rec_folder,
+            open_path,
+            reveal_path,
+            delete_recording,
             current_script,
             prompter_open,
             run_action,

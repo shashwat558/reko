@@ -53,3 +53,6 @@ objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSScreen", "NSRespon
 lto = true
 codegen-units = 1
 strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "=3.1.0", features = ["v2_40"] }
