@@ -1,7 +1,10 @@
+mod follow;
 mod hotkeys;
+mod models;
 mod prompter;
 mod state;
 mod store;
+mod voice;
 
 use state::AppState;
 use store::{Script, ScriptMeta, Store};
@@ -178,6 +181,69 @@ fn write_text_file(path: String, contents: String) -> CmdResult<()> {
 }
 
 #[tauri::command]
+fn list_models() -> Vec<models::ModelInfo> {
+    models::list()
+}
+
+#[tauri::command]
+async fn install_model(app: AppHandle, id: String) -> CmdResult<Vec<models::ModelInfo>> {
+    {
+        let state = app.state::<AppState>();
+        let mut d = state.downloading.lock();
+        if d.is_some() {
+            return Err("Another download is running.".into());
+        }
+        *d = Some(id.clone());
+    }
+    let a = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || models::install(&a, &id)).await;
+    *app.state::<AppState>().downloading.lock() = None;
+    res.map_err(err)?.map_err(err)?;
+    Ok(models::list())
+}
+
+#[tauri::command]
+fn cancel_download() {
+    models::cancel();
+}
+
+#[tauri::command]
+fn remove_model(id: String) -> CmdResult<Vec<models::ModelInfo>> {
+    models::remove(&id).map_err(err)?;
+    Ok(models::list())
+}
+
+#[tauri::command]
+fn list_inputs() -> Vec<voice::InputDevice> {
+    voice::input_devices()
+}
+
+#[tauri::command]
+async fn start_voice(app: AppHandle, opts: voice::StartOptions) -> CmdResult<()> {
+    if let Some(old) = app.state::<AppState>().voice.lock().take() {
+        old.stop();
+    }
+    let a = app.clone();
+    let session = tauri::async_runtime::spawn_blocking(move || voice::start(a, opts)).await.map_err(err)?.map_err(err)?;
+    *app.state::<AppState>().voice.lock() = Some(session);
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_voice(state: tauri::State<AppState>) {
+    if let Some(s) = state.voice.lock().take() {
+        s.stop();
+    }
+}
+
+#[tauri::command]
+fn voice_set_word(state: tauri::State<AppState>, word: usize) {
+    if let Some(s) = state.voice.lock().as_ref() {
+        s.set_word(word);
+    }
+}
+
+#[tauri::command]
 fn platform_info() -> serde_json::Value {
     serde_json::json!({
         "os": std::env::consts::OS,
@@ -211,6 +277,24 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+/// `reko --install-model <id>`
+pub fn install_model_cli(id: &str) -> anyhow::Result<()> {
+    models::install_with(id, &|r, t, stage| eprint!("\r{stage} {:.1}/{:.1} MB   ", r as f64 / 1e6, t as f64 / 1e6))?;
+    eprintln!("\ninstalled {id}: {}", models::installed(id));
+    Ok(())
+}
+
+pub fn mic_test() -> anyhow::Result<()> {
+    voice::mic_test()
+}
+
+/// `reko --voice-test <model id> <file.wav> [script text]`
+pub fn voice_test(args: &[String]) -> anyhow::Result<()> {
+    let model = args.first().ok_or_else(|| anyhow::anyhow!("model id"))?;
+    let wav = args.get(1).ok_or_else(|| anyhow::anyhow!("wav file"))?;
+    voice::file_test(model, wav, args.get(2).map(String::as_str))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -275,6 +359,14 @@ pub fn run() {
             read_text_file,
             write_text_file,
             platform_info,
+            list_models,
+            install_model,
+            cancel_download,
+            remove_model,
+            list_inputs,
+            start_voice,
+            stop_voice,
+            voice_set_word,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Reko");

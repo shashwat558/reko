@@ -21,6 +21,7 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("restart", "Back to start", "Ctrl+Alt+Home"),
     ("visibility", "Show / hide prompter", "Ctrl+Alt+H"),
     ("lock", "Lock / unlock prompter", "Ctrl+Alt+L"),
+    ("mode", "Switch scroll mode", "Ctrl+Alt+M"),
 ];
 
 pub type Bindings = BTreeMap<String, String>;

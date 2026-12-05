@@ -19,6 +19,8 @@ pub struct AppState {
     /// Last known prompter geometry (logical px), saved when the window closes.
     pub geometry: Mutex<Option<Geometry>>,
     pub hotkey_errors: Mutex<Vec<String>>,
+    pub voice: Mutex<Option<crate::voice::Session>>,
+    pub downloading: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -29,6 +31,8 @@ impl AppState {
             locked: Mutex::new(false),
             geometry: Mutex::new(None),
             hotkey_errors: Mutex::new(Vec::new()),
+            voice: Mutex::new(None),
+            downloading: Mutex::new(None),
         }
     }
 }

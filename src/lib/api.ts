@@ -34,6 +34,30 @@ export interface HotkeyInfo {
   errors: string[];
 }
 
+export interface ModelInfo {
+  id: string;
+  label: string;
+  lang: string;
+  sizeMb: number;
+  credit: string;
+  installed: boolean;
+}
+
+export interface InputDevice {
+  id: string;
+  name: string;
+  default: boolean;
+}
+
+export interface VoiceStart {
+  mode: "voice" | "sound";
+  model: string;
+  device: string | null;
+  words: string[];
+  startWord: number;
+  commands: boolean;
+}
+
 export const api = {
   listScripts: () => invoke<ScriptMeta[]>("list_scripts"),
   getScript: (id: string) => invoke<Script | null>("get_script", { id }),
@@ -57,5 +81,13 @@ export const api = {
   removeGnomeHotkeys: () => invoke<HotkeyInfo>("remove_gnome_hotkeys"),
   readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
   writeTextFile: (path: string, contents: string) => invoke<void>("write_text_file", { path, contents }),
+  listModels: () => invoke<ModelInfo[]>("list_models"),
+  installModel: (id: string) => invoke<ModelInfo[]>("install_model", { id }),
+  cancelDownload: () => invoke<void>("cancel_download"),
+  removeModel: (id: string) => invoke<ModelInfo[]>("remove_model", { id }),
+  listInputs: () => invoke<InputDevice[]>("list_inputs"),
+  startVoice: (opts: VoiceStart) => invoke<void>("start_voice", { opts }),
+  stopVoice: () => invoke<void>("stop_voice"),
+  voiceSetWord: (word: number) => invoke<void>("voice_set_word", { word }),
   platformInfo: () => invoke<{ os: string; gnomeWayland: boolean }>("platform_info"),
 };

@@ -1,6 +1,27 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--install-model") {
+        if let Err(e) = reko_lib::install_model_cli(args.get(2).map(String::as_str).unwrap_or("")) {
+            eprintln!("install failed: {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("--mic-test") {
+        if let Err(e) = reko_lib::mic_test() {
+            eprintln!("mic test failed: {e:#}");
+        }
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("--voice-test") {
+        if let Err(e) = reko_lib::voice_test(&args[2..]) {
+            eprintln!("voice test failed: {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(target_os = "linux")]
     {
         // Native Wayland does not let apps keep a window above others, which a

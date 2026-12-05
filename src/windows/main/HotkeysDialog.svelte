@@ -10,7 +10,7 @@
   let busy = $state(false);
   let error = $state("");
 
-  const order = ["toggle", "faster", "slower", "back", "forward", "restart", "visibility", "lock"];
+  const order = ["toggle", "faster", "slower", "back", "forward", "restart", "visibility", "lock", "mode"];
 
   const local: [string, string][] = [
     ["Space", "Play / pause"],

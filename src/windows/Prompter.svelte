@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api, type Script } from "../lib/api";
@@ -23,6 +23,17 @@
   let fullscreen = $state(false);
   let pointerInside = $state(false);
   let idle = $state(false);
+
+  // Voice / sound modes
+  let listening = $state(false);
+  let starting = $state(false);
+  let speaking = $state(false);
+  let level = $state(0);
+  let heard = $state("");
+  let notice = $state("");
+  let currentWord = -1;
+  let followTarget: number | null = null;
+  let wordEls: HTMLElement[] = [];
 
   let velocity = 0; // current px/s, eases toward the target
   let glide: number | null = null; // animated jump target
@@ -70,7 +81,20 @@
       }
     }
 
-    const target = playing && countdown === 0 ? pxPerSec : 0;
+    if (followTarget !== null && glide === null) {
+      const d = followTarget - pos;
+      if (Math.abs(d) < 0.5) {
+        pos = followTarget;
+        followTarget = null;
+      } else {
+        // Ease toward the reader's line: quick enough to keep up, slow enough to read.
+        pos += Math.sign(d) * Math.min(Math.abs(d), Math.max(Math.abs(d) * dt * 4, lineH * 1.5 * dt));
+      }
+    }
+
+    const moving =
+      settings.mode === "constant" ? playing && countdown === 0 : settings.mode === "sound" ? playing && speaking : false;
+    const target = moving ? pxPerSec : 0;
     velocity += (target - velocity) * Math.min(1, dt * 5);
     if (target === 0 && Math.abs(velocity) < 0.3) velocity = 0;
     if (velocity) {
@@ -80,11 +104,11 @@
 
     if (pos >= maxPos) {
       pos = maxPos;
-      if (playing && countdown === 0) playing = false;
+      if (playing && countdown === 0 && settings.mode === "constant") playing = false;
     }
     if (pos < 0) pos = 0;
 
-    if (playing || velocity || glide !== null) {
+    if (playing || velocity || glide !== null || followTarget !== null) {
       raf = requestAnimationFrame(frame);
     } else {
       raf = 0;
@@ -104,7 +128,7 @@
         if (top > line + 4) consumedPauses.delete(i); // scrolled back above it
         continue;
       }
-      if (settings.stopAtPause && playing && top <= line) {
+      if (settings.stopAtPause && playing && settings.mode !== "voice" && top <= line) {
         consumedPauses.add(i);
         playing = false;
         velocity = 0;
@@ -124,7 +148,139 @@
     countdown = 0;
   }
 
+  // ---- word tracking ---------------------------------------------------------
+
+  function collectWords() {
+    wordEls = content ? Array.from(content.querySelectorAll<HTMLElement>("[data-w]")) : [];
+  }
+
+  /** The word sitting on the reading line at scroll position `p`. */
+  function wordAt(p: number): number {
+    const line = p + topPad;
+    let lo = 0;
+    let hi = wordEls.length - 1;
+    let ans = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const el = wordEls[mid];
+      if (el.offsetTop + el.offsetHeight <= line) {
+        lo = mid + 1;
+      } else {
+        ans = mid;
+        hi = mid - 1;
+      }
+    }
+    return wordEls.length ? Number(wordEls[ans].dataset.w) : 0;
+  }
+
+  function clearHighlight() {
+    content?.querySelectorAll(".read, .cur").forEach((el) => el.classList.remove("read", "cur"));
+    currentWord = -1;
+  }
+
+  function highlight(word: number) {
+    if (!settings.highlightWord) return;
+    const prev = currentWord;
+    if (prev >= 0) wordEls[prev]?.classList.remove("cur");
+    if (word > prev) for (let i = Math.max(0, prev); i <= word; i++) wordEls[i]?.classList.add("read");
+    else for (let i = word + 1; i <= prev; i++) wordEls[i]?.classList.remove("read");
+    wordEls[word]?.classList.add("cur");
+  }
+
+  function onFollow(word: number) {
+    highlight(word);
+    currentWord = word;
+    // Bring the line with the next word to the reading line.
+    const next = wordEls[Math.min(word + 1, wordEls.length - 1)];
+    if (next) {
+      followTarget = clamp(next.offsetTop - topPad, 0, maxPos);
+      kick();
+    }
+  }
+
+  /** Tell the follower where the reader is after a manual move. */
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  function syncVoice(p: number) {
+    if (!listening) return;
+    followTarget = null;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      const w = wordAt(p);
+      clearHighlight();
+      if (w > 0) highlight(w - 1);
+      currentWord = w - 1;
+      api.voiceSetWord(w);
+    }, 120);
+  }
+
+  async function startListening() {
+    if (starting) return;
+    starting = true;
+    playing = true;
+    collectWords();
+    try {
+      await api.startVoice({
+        mode: settings.mode === "sound" ? "sound" : "voice",
+        model: settings.voiceModel,
+        device: settings.micDevice || null,
+        words: parsed.words,
+        startWord: wordAt(pos),
+        commands: settings.voiceCommands,
+      });
+      listening = true;
+      kick();
+    } catch (e) {
+      playing = false;
+      say(String(e));
+    } finally {
+      starting = false;
+    }
+  }
+
+  function stopListening() {
+    if (listening || starting) api.stopVoice();
+    listening = false;
+    speaking = false;
+    level = 0;
+    heard = "";
+  }
+
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  function say(msg: string) {
+    notice = msg;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (notice = ""), 5000);
+  }
+
+  function cycleMode() {
+    const order = ["constant", "voice", "sound"] as const;
+    const next = order[(order.indexOf(settings.mode) + 1) % order.length];
+    pause();
+    update({ mode: next });
+    say(next === "voice" ? "Follows your voice" : next === "sound" ? "Scrolls while you talk" : "Constant speed");
+  }
+
+  // Changing mode elsewhere stops whatever was running.
+  let lastMode = settings.mode;
+  $effect(() => {
+    const m = settings.mode;
+    if (m !== lastMode) {
+      lastMode = m;
+      if (playing) pause();
+      clearHighlight();
+    }
+  });
+
   function play() {
+    if (settings.mode !== "constant") {
+      if (pos >= maxPos - 1) {
+        glide = null;
+        pos = 0;
+        clearHighlight();
+      }
+      startListening();
+      return;
+    }
     if (pos >= maxPos - 1) {
       // Finished: start over from the top.
       glide = null;
@@ -148,6 +304,8 @@
   function pause() {
     playing = false;
     stopCountdown();
+    stopListening();
+    followTarget = null;
     kick();
   }
 
@@ -158,6 +316,7 @@
   function jumpTo(p: number) {
     glide = clamp(p, 0, maxPos);
     if (p <= 0) consumedPauses.clear();
+    syncVoice(glide);
     kick();
   }
 
@@ -167,6 +326,7 @@
 
   function restart() {
     pause();
+    clearHighlight();
     jumpTo(0);
   }
 
@@ -197,7 +357,9 @@
       case "slower": return slower();
       case "back": return jump(-settings.jumpLines);
       case "forward": return jump(settings.jumpLines);
-      case "restart": return restart();
+      case "restart": return listening ? jumpTo(0) : restart();
+      case "end": return jumpTo(maxPos);
+      case "mode": return cycleMode();
     }
   }
 
@@ -229,6 +391,7 @@
     glide = null;
     pos = clamp(pos + dy, 0, maxPos);
     checkPauses();
+    syncVoice(pos);
   }
 
   /** Click a word or line to bring it to the reading line. */
@@ -262,6 +425,8 @@
     if (!id) return;
     const s = await api.getScript(id);
     if (!s) return;
+    const wasListening = listening;
+    if (keepPlace && wasListening) pause();
     script = s;
     if (!keepPlace) {
       pause();
@@ -269,6 +434,10 @@
       glide = null;
       consumedPauses.clear();
     }
+    clearHighlight();
+    await tick();
+    collectWords();
+    if (keepPlace && wasListening) say("Script changed: press play to keep following");
   }
 
   onMount(() => {
@@ -287,9 +456,28 @@
     );
     unlisten.push(listen<string>("reko:action", (e) => runAction(e.payload)));
     unlisten.push(listen<boolean>("reko:locked", (e) => (locked = e.payload)));
+    unlisten.push(listen<{ word: number }>("reko:follow", (e) => listening && onFollow(e.payload.word)));
+    unlisten.push(
+      listen<boolean>("reko:speaking", (e) => {
+        speaking = e.payload;
+        kick();
+      }),
+    );
+    unlisten.push(listen<number>("reko:level", (e) => (level = e.payload)));
+    unlisten.push(listen<string>("reko:heard", (e) => (heard = e.payload)));
+    unlisten.push(
+      listen<boolean>("reko:listening", (e) => {
+        if (!e.payload && listening) {
+          listening = false;
+          playing = false;
+        }
+      }),
+    );
+    unlisten.push(listen<string>("reko:voice-error", (e) => say(e.payload)));
     return () => {
       cancelAnimationFrame(raf);
       stopCountdown();
+      stopListening();
       unlisten.forEach((p) => p.then((f) => f()));
     };
   });
@@ -369,11 +557,20 @@
       <button class="tb play" onclick={toggle} title="Play / pause (Space)">
         <Icon name={playing ? "pause" : "play"} size={15} />
       </button>
-      <div class="group-ctl" title="Speed (↑ ↓)">
-        <button class="tb" onclick={slower}><Icon name="minus" size={13} /></button>
-        <span class="val tnum">{settings.speed.toFixed(settings.speed % 1 ? 2 : 0).replace(/0$/, "")}</span>
-        <button class="tb" onclick={faster}><Icon name="plus" size={13} /></button>
-      </div>
+      <button class="tb mode" class:on={settings.mode !== "constant"} onclick={cycleMode} title="Scroll mode: {settings.mode === 'voice' ? 'follows your voice' : settings.mode === 'sound' ? 'moves while you talk' : 'constant speed'}">
+        <Icon name={settings.mode === "voice" ? "mic" : settings.mode === "sound" ? "speaker" : "speed"} size={15} />
+      </button>
+      {#if settings.mode === "voice"}
+        <div class="meter" title={listening ? "Listening" : "Press play to start listening"}>
+          <div class="bar" class:live={speaking} style:transform="scaleX({listening ? Math.max(0.04, level) : 0})"></div>
+        </div>
+      {:else}
+        <div class="group-ctl" title="Speed (↑ ↓)">
+          <button class="tb" onclick={slower}><Icon name="minus" size={13} /></button>
+          <span class="val tnum">{settings.speed.toFixed(settings.speed % 1 ? 2 : 0).replace(/0$/, "")}</span>
+          <button class="tb" onclick={faster}><Icon name="plus" size={13} /></button>
+        </div>
+      {/if}
       <div class="group-ctl" title="Text size (+ −)">
         <button class="tb" onclick={smaller}><Icon name="minus" size={13} /></button>
         <span class="val"><Icon name="text" size={13} /></span>
@@ -393,6 +590,18 @@
     </div>
   {:else}
     <div class="lock-badge" title="Locked. Unlock from the tray or with your shortcut."><Icon name="lock" size={12} /></div>
+  {/if}
+
+  {#if listening || starting}
+    <div class="listen-chip" class:speaking title={starting ? "Starting the microphone…" : "Listening"}>
+      <Icon name="mic" size={11} />
+    </div>
+  {/if}
+  {#if settings.showHeard && listening && heard}
+    <div class="heard">{heard.split(/\s+/).slice(-10).join(" ")}</div>
+  {/if}
+  {#if notice}
+    <div class="notice">{notice}</div>
   {/if}
 
   {#if settings.showProgress && script}
@@ -448,6 +657,17 @@
   }
   .bold {
     font-weight: 800;
+  }
+  .content :global(.read) {
+    opacity: 0.55;
+    transition: opacity 0.25s;
+  }
+  .content :global(.cur) {
+    opacity: 1;
+    text-decoration: underline;
+    text-decoration-color: #f5a524;
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.18em;
   }
   .note {
     font-style: italic;
@@ -601,6 +821,69 @@
     color: #bbb;
   }
 
+  .meter {
+    width: 64px;
+    height: 6px;
+    margin: 0 6px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.1);
+    overflow: hidden;
+  }
+  .meter .bar {
+    height: 100%;
+    background: #9a9a9a;
+    transform-origin: left;
+    transition: transform 0.08s linear;
+  }
+  .meter .bar.live {
+    background: #f5a524;
+  }
+  .listen-chip {
+    position: absolute;
+    top: 8px;
+    right: 28px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    color: rgb(255 255 255 / 0.55);
+    background: rgb(255 255 255 / 0.08);
+    pointer-events: none;
+    transition: background 0.15s, color 0.15s;
+  }
+  .listen-chip.speaking {
+    color: #111;
+    background: #f5a524;
+  }
+  .heard {
+    position: absolute;
+    left: 12px;
+    bottom: 8px;
+    max-width: 70%;
+    font-size: 12px;
+    color: rgb(255 255 255 / 0.5);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+  .notice {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    max-width: calc(100% - 24px);
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: rgb(22 22 22 / 0.95);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+    color: #e8e8e8;
+    font-size: 12.5px;
+    font-weight: 500;
+    pointer-events: none;
+    animation: enter 0.16s var(--ease);
+  }
   .footer {
     position: absolute;
     right: 10px;

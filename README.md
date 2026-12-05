@@ -2,8 +2,11 @@
 
 A free, open-source teleprompter for Linux, macOS and Windows. It floats above your other windows, sits right under your webcam, and runs fully offline.
 
-## Features (v0.1)
+## Features
 
+- **Voice follow.** Scrolls as you speak, word by word, and pauses when you pause. Handles ad-libs, misheard words, skipped sentences and jumping back. Speech recognition runs on your computer: no internet, no account.
+- **Sound mode.** Scrolls only while you're talking. Works in any language.
+- **Voice commands.** Say "go back", "go next" or "go to the top".
 - **Floating prompter.** Stays on top of every window. Drag it anywhere, resize it, or snap it under the camera with one click.
 - **Lock mode.** Clicks pass through the prompter to the app behind it.
 - **Smooth scrolling.** Constant speed with eased starts and stops, a countdown, and fine speed control.
@@ -19,7 +22,7 @@ A free, open-source teleprompter for Linux, macOS and Windows. It floats above y
 ## Roadmap
 
 1. ~~Core prompter~~
-2. Voice follow: scrolls as you speak, with offline speech recognition (sherpa-onnx), a sound-activated mode and voice commands
+2. ~~Voice follow, sound mode, voice commands~~
 3. Hidden from screen sharing (macOS, Windows), notch placement, phone remote over Wi-Fi
 4. `.docx` / `.pdf` import, rehearsal stats (pace, skipped lines), optional AI rewrite with your own API key
 5. Camera recording with the script on screen, signed installers, auto-update
@@ -34,10 +37,28 @@ A free, open-source teleprompter for Linux, macOS and Windows. It floats above y
 | Ctrl+Alt+Home | Back to start |
 | Ctrl+Alt+H | Show / hide prompter |
 | Ctrl+Alt+L | Lock / unlock prompter |
+| Ctrl+Alt+M | Switch scroll mode (constant / voice / sound) |
 
 Change them in the app under the keyboard icon. In the prompter window itself: Space, ↑ ↓, ← →, Home, + −, M (mirror), F (full screen), L (lock).
 
 On **GNOME Wayland**, apps can't listen for keys in the background, so Reko adds these as GNOME custom shortcuts. Turn that on from the Shortcuts dialog. Each shortcut runs `reko --action <name>`, which you can also use from scripts.
+
+## Voice languages
+
+Pick a language in the app under Scroll mode → Voice. Reko downloads it once and then works offline. Models run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
+
+| Language | Model | Size | License |
+|---|---|---|---|
+| English | Zipformer 20M | 121 MB | Apache-2.0 |
+| English, most accurate (needs a fast CPU) | NVIDIA NeMo FastConformer 80 ms | 98 MB | CC-BY-4.0 |
+| Spanish, French, German | Kroko ASR by Banafo | 54–118 MB | CC-BY-SA |
+| Russian, Bengali | Vosk by Alpha Cephei | 22–83 MB | Apache-2.0 |
+| Chinese, Korean | Zipformer | 70–398 MB | Apache-2.0 |
+| Arabic, Indonesian, Japanese, Russian, Thai, Vietnamese, Chinese + English | Zipformer | 247 MB | Apache-2.0 |
+
+Sound mode uses Silero VAD (MIT). Models are stored in `~/.local/share/reko/models/`.
+
+Command-line checks: `reko --install-model <id>`, `reko --voice-test <id> <file.wav> "script text"`, `reko --mic-test`.
 
 ## Linux notes
 

@@ -25,6 +25,13 @@ export interface PrompterSettings {
   jumpLines: number;
   wpm: number;
   showProgress: boolean;
+  /** constant: fixed speed · voice: follows your words · sound: moves while you talk */
+  mode: "constant" | "voice" | "sound";
+  voiceModel: string;
+  micDevice: string; // "" = system default
+  voiceCommands: boolean;
+  highlightWord: boolean;
+  showHeard: boolean;
 }
 
 export const DEFAULTS: PrompterSettings = {
@@ -48,6 +55,12 @@ export const DEFAULTS: PrompterSettings = {
   jumpLines: 3,
   wpm: 140,
   showProgress: true,
+  mode: "constant",
+  voiceModel: "en-zipformer",
+  micDevice: "",
+  voiceCommands: true,
+  highlightWord: true,
+  showHeard: false,
 };
 
 export const FONTS: Record<PrompterSettings["font"], { label: string; stack: string }> = {

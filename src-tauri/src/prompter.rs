@@ -96,6 +96,9 @@ fn track_geometry(win: &WebviewWindow) {
         WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => {
             save_geometry(&app);
             *app.state::<AppState>().locked.lock() = false;
+            if let Some(v) = app.state::<AppState>().voice.lock().take() {
+                v.stop();
+            }
             let _ = app.emit("reko:prompter-closed", ());
         }
         _ => {}

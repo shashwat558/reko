@@ -4,6 +4,7 @@
   import { settings, update, reset, FONTS, type PrompterSettings } from "../../lib/settings.svelte";
   import Slider from "../../lib/Slider.svelte";
   import Icon from "../../lib/Icon.svelte";
+  import VoiceSection from "./VoiceSection.svelte";
 
   let { canStart, prompterOpen, onStart }: { canStart: boolean; prompterOpen: boolean; onStart: () => void } = $props();
 
@@ -44,6 +45,8 @@
   </div>
 
   <div class="scroll">
+    <VoiceSection />
+
     <section>
       <h3>Scrolling</h3>
       <Slider label="Speed" value={settings.speed} min={0.25} max={20} step={0.25} format={(v) => v.toFixed(2).replace(/\.?0+$/, "")} onchange={(v) => update({ speed: v })} />
