@@ -38,6 +38,7 @@ The things that make a teleprompter pleasant to use, like scrolling that follows
 - [Writing scripts](#writing-scripts)
 - [Controls](#controls)
 - [Phone remote](#phone-remote)
+- [Recording yourself](#recording-yourself)
 - [Rehearsal stats](#rehearsal-stats)
 - [Rewrite with Claude](#rewrite-with-claude)
 - [Voice languages](#voice-languages)
@@ -74,6 +75,10 @@ The things that make a teleprompter pleasant to use, like scrolling that follows
 - [Phone remote](#phone-remote): scan a QR code and your phone becomes a remote, with nothing to install
 - Game controllers: Xbox, PlayStation, Switch Pro, 8BitDo and others
 
+**Recording**
+- [Record yourself on camera](#recording-yourself) while the prompter runs under the lens: the countdown and a recording light show on the prompter, and it scrolls with the recording
+- Saved straight to your Videos folder, linked to the rehearsal take
+
 **Writing and practice**
 - Script library with search and autosave
 - Import Word (`.docx`), OpenDocument (`.odt`), PDF, Markdown and text files, with a button or by dropping them on the window
@@ -83,7 +88,21 @@ The things that make a teleprompter pleasant to use, like scrolling that follows
 
 ## Install
 
-Reko doesn't have release builds yet. Signed installers (`.deb`, `.rpm`, AppImage, `.dmg`, `.msi`) and auto-update are the next milestone. Until then, [build it from source](#building-from-source); it takes a few minutes.
+Release builds are set up and the first release is on its way; until it's out, [build from source](#building-from-source) (a few minutes). Each release will have:
+
+| System | File | Updates itself |
+|---|---|---|
+| Ubuntu, Debian, Mint, Pop!_OS | `.deb` | No: install the new `.deb` |
+| Fedora, openSUSE | `.rpm` | No: install the new `.rpm` |
+| Any Linux | `.AppImage` (make it executable, then run it) | Yes |
+| macOS 11+ (Apple Silicon or Intel) | `.dmg` | Yes |
+| Windows 10/11 | `.exe` or `.msi` | Yes |
+
+Reko checks GitHub for a new version a little after it starts and twice a day (turn this off under Tray → Check for updates). Updates are signed, and Reko checks the signature before installing anything.
+
+**The installers aren't code-signed yet**, because that needs paid Apple and Microsoft certificates:
+- **macOS** says Reko “can't be opened” or “is damaged”. Right-click Reko in Applications and choose **Open**, or run `xattr -cr /Applications/Reko.app` once.
+- **Windows** SmartScreen says “Windows protected your PC”. Click **More info → Run anyway**.
 
 ## Getting started
 
@@ -132,6 +151,7 @@ Imported Word documents keep their headings and bold. PDFs come in as clean para
 | Ctrl+Alt+H | Show / hide the prompter |
 | Ctrl+Alt+L | Lock / unlock the prompter |
 | Ctrl+Alt+M | Switch scroll mode |
+| Ctrl+Alt+R | Start / stop recording (opens the recorder the first time) |
 
 Change them under the keyboard icon in the title bar. On GNOME on Wayland, apps can't listen for keys in the background, so Reko can add them as GNOME custom shortcuts for you. Turn that on in the same dialog.
 
@@ -151,7 +171,7 @@ Change them under the keyboard icon in the title bar. On GNOME on Wayland, apps 
 
 ### In the editor
 
-Ctrl+Enter starts the prompter, Ctrl+N makes a new script, Ctrl+S saves (it also saves as you type), and Ctrl+K opens Rewrite.
+Ctrl+Enter starts the prompter, Ctrl+R opens the recorder, Ctrl+N makes a new script, Ctrl+S saves (it also saves as you type), and Ctrl+K opens Rewrite.
 
 ### Game controller
 
@@ -166,7 +186,7 @@ Ctrl+Enter starts the prompter, Ctrl+N makes a new script, Ctrl+S saves (it also
 
 ### From scripts
 
-Every shortcut is also a command: `reko --action toggle` (or `faster`, `slower`, `back`, `forward`, `restart`, `visibility`, `lock`, `mode`, `dock`). Use them from a Stream Deck, a window manager binding, or any script.
+Every shortcut is also a command: `reko --action toggle` (or `faster`, `slower`, `back`, `forward`, `restart`, `visibility`, `lock`, `mode`, `dock`, `record`, `recorder`). Use them from a Stream Deck, a window manager binding, or any script.
 
 ## Phone remote
 
@@ -180,6 +200,17 @@ Click the phone icon in the title bar and scan the QR code. Your phone's browser
 The remote only works on your local network, and the link carries a private code, so other people on the same Wi-Fi can't take control. The phone and computer need to be on the same network.
 
 <br clear="right">
+
+## Recording yourself
+
+Click the red button next to **Start prompter** (or press Ctrl+R). The prompter opens on your script and the recorder opens beside it.
+
+- Pick a camera and microphone, 720p or 1080p, and check your level on the meter
+- Press **R** or the record button. The countdown shows on the prompter, where you're looking, then the prompter starts scrolling with the recording and stops when you stop
+- A red light and timer on the prompter tell you you're recording; the phone remote has a Rec button too
+- Recordings are saved to `Videos/Reko`, named after the script, and linked to that take in Rehearsals
+
+The preview is mirrored like a mirror (you can turn that off); the recording itself never is. Recordings are MP4 (H.264), or WebM where the system can't make MP4.
 
 ## Rehearsal stats
 
@@ -248,10 +279,12 @@ Sound mode works in every language. It uses the Silero voice detector (MIT, 2 MB
 | Floats over full-screen apps | — | ✓ | — |
 | Dock around the camera notch | — | ✓ | — |
 | Phone remote, controllers, clickers | ✓ | ✓ | ✓ |
+| Recording yourself | ✓ ⁴ | ✓ | ✓ |
 
 1. On GNOME on Wayland, through GNOME custom shortcuts (one click to set up).
 2. Linux has no way to hide one window from capture. Share a single window or another screen, or hide the prompter with Ctrl+Alt+H.
 3. Hidden from most apps, but on macOS 15 and later some apps that use ScreenCaptureKit can still see it. Share a single window to be safe.
+4. Needs GStreamer's good and bad plugin sets (the `.deb` and `.rpm` install them; the AppImage carries its own). Reko keeps recording for two seconds after you press Stop, because Linux's web engine damages the very end of the file's audio.
 
 Reko is developed and tested day to day on Ubuntu. The macOS and Windows builds compile and pass the tests in CI on every change. Reports from real Macs and Windows PCs are very welcome.
 
@@ -259,11 +292,12 @@ Reko is developed and tested day to day on Ubuntu. The macOS and Windows builds 
 
 - No account, no telemetry, no analytics.
 - Speech recognition runs locally. Audio never leaves your computer.
+- Recordings are saved only to your Videos folder.
 - Scripts, settings and rehearsal stats live in one SQLite file:
   - Linux: `~/.local/share/reko/`
   - macOS: `~/Library/Application Support/reko/`
   - Windows: `%APPDATA%\reko\`
-- Network access happens only when you download a speech model (from GitHub), use the phone remote (your local network only), or run a rewrite (Anthropic, with your key).
+- Network access happens only when you download a speech model (from GitHub), check for updates (GitHub, can be turned off), use the phone remote (your local network only), or run a rewrite (Anthropic, with your key).
 
 ## Troubleshooting
 
@@ -271,6 +305,12 @@ Reko is developed and tested day to day on Ubuntu. The macOS and Windows builds 
 <summary><b>Voice mode doesn't follow me</b></summary>
 
 Check the microphone choice under Scroll mode → Voice, and watch the level meter in the prompter's toolbar while you talk. Make sure the language matches the script. On a slower computer, use the default English model rather than the "most accurate" one, or use Sound mode.
+</details>
+
+<details>
+<summary><b>The recorder says the camera didn't respond, or is busy</b></summary>
+
+Close other apps that use the camera (video calls, OBS) and click <b>Try again</b>. On Linux, camera capture needs GStreamer's plugins: <code>sudo apt install gstreamer1.0-plugins-good gstreamer1.0-plugins-bad</code> (Fedora: <code>gstreamer1-plugins-good gstreamer1-plugins-bad-free</code>). On macOS, allow Reko under System Settings → Privacy &amp; Security → Camera and Microphone.
 </details>
 
 <details>
@@ -327,11 +367,14 @@ npm run tauri build    # build installers: .deb/.rpm/AppImage, .dmg, .msi
 | Storage | SQLite |
 | Phone remote | axum web server with WebSockets |
 | Controllers | gilrs |
+| Recording | the web view's camera capture and MediaRecorder |
+| Updates | Tauri updater, GitHub Releases |
 
 ```
 src/                    Interface (Svelte)
   windows/Main.svelte     Library, editor, inspector
   windows/Prompter.svelte The prompter
+  windows/Recorder.svelte The recorder
   lib/                    Script parsing, settings, rehearsal tracking
 src-tauri/src/          Rust
   voice.rs                Microphone, speech recognition, sound gate
@@ -340,6 +383,8 @@ src-tauri/src/          Rust
   remote.rs, remote.html  Phone remote
   import.rs               .docx / .odt / .pdf import
   ai.rs                   Claude rewrites
+  recorder.rs             Recorder window, writing recordings to disk
+  updater.rs              Checking for and installing updates
   hotkeys.rs              Global shortcuts, GNOME integration
 ```
 
@@ -366,8 +411,10 @@ Command-line tools for testing without the interface:
 - [x] Voice follow, sound mode, voice commands
 - [x] Hidden from screen sharing, top-edge and notch docking, phone remote, game controllers
 - [x] Document import, rehearsal stats, rewriting with Claude
-- [ ] Record yourself on camera with the script on screen
-- [ ] Signed installers and auto-update
+- [x] Record yourself on camera with the script on screen
+- [x] Installers for every platform and auto-update
+- [ ] Code-signed installers for macOS and Windows
+- [ ] Verified voice follow in more languages
 
 ## Contributing
 

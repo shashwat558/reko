@@ -106,6 +106,14 @@ export interface AiDone {
   outputTokens: number;
 }
 
+export interface UpdateInfo {
+  version: string;
+  current: string;
+  notes: string | null;
+  canInstall: boolean;
+  url: string;
+}
+
 export const api = {
   listScripts: () => invoke<ScriptMeta[]>("list_scripts"),
   getScript: (id: string) => invoke<Script | null>("get_script", { id }),
@@ -116,6 +124,11 @@ export const api = {
   setSetting: (key: string, value: string) => invoke<void>("set_setting", { key, value }),
   openPrompter: (id: string) => invoke<void>("open_prompter", { id }),
   recOpen: () => invoke<void>("rec_open"),
+  updateCheck: () => invoke<UpdateInfo | null>("update_check"),
+  updateInstall: () => invoke<void>("update_install"),
+  updateAuto: (on?: boolean) => invoke<boolean>("update_auto", { on: on ?? null }),
+  appVersion: () => invoke<string>("app_version"),
+  openReleases: () => invoke<void>("open_releases"),
   recBegin: (name: string, ext: string) => invoke<{ id: string; path: string }>("rec_begin", { name, ext }),
   recChunk: (id: string, bytes: Uint8Array) => invoke<void>("rec_chunk", bytes, { headers: { "x-rec-id": id } }),
   recEnd: (id: string) => invoke<{ path: string; bytes: number }>("rec_end", { id }),

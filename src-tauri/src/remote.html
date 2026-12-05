@@ -76,7 +76,11 @@
   button.play { background: var(--ink); color: #111; min-height: 76px; box-shadow: none; }
   button.play:active { background: #fff; }
   button.on { color: var(--amber); }
-  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .rec { display: flex; align-items: center; justify-content: center; gap: 7px; }
+  .rec i { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; }
+  .rec.on { color: #fff; background: rgb(229 72 77 / 0.22); }
+  .rec.on i { border-radius: 2px; }
   .stepper { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; border-radius: 14px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
   .stepper button { background: none; box-shadow: none; min-height: 48px; font-size: 22px; }
   .stepper .v { text-align: center; font-size: 13px; color: var(--ink-2); line-height: 1.2; }
@@ -126,6 +130,7 @@
       <button id="mode" class="small">Constant</button>
       <button id="restart" class="small">To start</button>
       <button id="mirror" class="small">Mirror</button>
+      <button id="record" class="small rec" aria-label="Start or stop recording"><i></i><span>Rec</span></button>
     </div>
   </div>
 
@@ -148,6 +153,7 @@
   $("back").onclick = action("back");
   $("fwd").onclick = action("forward");
   $("restart").onclick = action("restart");
+  $("record").onclick = action("record");
   $("mode").onclick = action("mode");
   $("slower").onclick = action("slower");
   $("faster").onclick = action("faster");
@@ -252,6 +258,10 @@
         render(m.data.body || "");
       } else if (m.type === "state") {
         applyState(m.data);
+      } else if (m.type === "rec") {
+        const s = m.data.state;
+        $("record").classList.toggle("on", s === "recording");
+        $("record").querySelector("span").textContent = s === "recording" ? "Stop" : s === "countdown" ? m.data.n : "Rec";
       } else if (m.type === "pos") {
         fraction = m.data.fraction || 0;
         place();

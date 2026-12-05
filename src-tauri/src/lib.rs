@@ -11,6 +11,7 @@ mod recorder;
 mod remote;
 mod state;
 mod store;
+mod updater;
 mod voice;
 
 use state::AppState;
@@ -36,6 +37,10 @@ pub fn dispatch(app: &AppHandle, action: &str) {
         "record" => recorder::toggle(app),
         "recorder" => {
             let _ = recorder::open(app);
+        }
+        "check-updates" => {
+            show_main(app);
+            let _ = app.emit_to("main", "reko:main-action", "check-updates");
         }
         "remote" => {
             show_main(app);
@@ -451,6 +456,43 @@ fn delete_recording(path: String) -> CmdResult<()> {
     std::fs::remove_file(p).map_err(err)
 }
 
+// ---- updates ----------------------------------------------------------------
+
+#[tauri::command]
+async fn update_check(app: AppHandle) -> CmdResult<Option<updater::UpdateInfo>> {
+    updater::check(&app).await.map_err(err)
+}
+
+#[tauri::command]
+async fn update_install(app: AppHandle) -> CmdResult<()> {
+    updater::install(&app).await.map_err(err)
+}
+
+#[tauri::command]
+fn update_auto(app: AppHandle, on: Option<bool>) -> CmdResult<bool> {
+    if let Some(on) = on {
+        updater::set_auto(&app, on).map_err(err)?;
+    }
+    Ok(updater::auto_enabled(&app))
+}
+
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+/// Open the release page in the browser (the only URL this opens).
+#[tauri::command]
+fn open_releases() -> CmdResult<()> {
+    #[cfg(target_os = "linux")]
+    let r = std::process::Command::new("xdg-open").arg(updater::RELEASES).spawn();
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(updater::RELEASES).spawn();
+    #[cfg(target_os = "windows")]
+    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", updater::RELEASES]).spawn();
+    r.map(|_| ()).map_err(err)
+}
+
 // ---- app ------------------------------------------------------------------
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -461,10 +503,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let close = MenuItem::with_id(app, "close", "Close prompter", true, None::<&str>)?;
     let remote = MenuItem::with_id(app, "remote", "Phone remote…", true, None::<&str>)?;
     let record = MenuItem::with_id(app, "recorder", "Record…", true, None::<&str>)?;
+    let updates = MenuItem::with_id(app, "check-updates", "Check for updates…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Reko", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &record, &remote, &sep, &toggle, &vis, &lock, &close, &sep2, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &record, &remote, &sep, &toggle, &vis, &lock, &close, &sep2, &updates, &quit])?;
     TrayIconBuilder::with_id("reko")
         .icon(app.default_window_icon().cloned().expect("icon"))
         .tooltip("Reko")
@@ -533,6 +576,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| handle_args(app, &args)))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new(store))
         .setup(|app| {
             let handle = app.handle().clone();
@@ -548,6 +592,7 @@ pub fn run() {
             }
             hotkeys::apply(&handle);
             gamepad::spawn(handle.clone());
+            updater::spawn_auto_check(handle.clone());
             let args: Vec<String> = std::env::args().collect();
             if args.iter().any(|a| a == "--action") {
                 handle_args(&handle, &args);
@@ -581,6 +626,11 @@ pub fn run() {
             open_path,
             reveal_path,
             delete_recording,
+            update_check,
+            update_install,
+            update_auto,
+            app_version,
+            open_releases,
             current_script,
             prompter_open,
             run_action,

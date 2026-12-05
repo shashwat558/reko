@@ -3,13 +3,14 @@
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-  import { api, type ScriptMeta } from "../lib/api";
+  import { api, type ScriptMeta, type UpdateInfo } from "../lib/api";
   import { spokenWordCount, formatDuration } from "../lib/script";
   import { settings, loadSettings } from "../lib/settings.svelte";
   import Icon from "../lib/Icon.svelte";
   import Inspector from "./main/Inspector.svelte";
   import HotkeysDialog from "./main/HotkeysDialog.svelte";
   import RemoteDialog from "./main/RemoteDialog.svelte";
+  import UpdateDialog from "./main/UpdateDialog.svelte";
   import RehearsalsDialog from "./main/RehearsalsDialog.svelte";
   import AiDialog from "./main/AiDialog.svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -25,6 +26,8 @@
   let confirmDelete = $state(false);
   let showHotkeys = $state(false);
   let showRemote = $state(false);
+  let showUpdate = $state(false);
+  let update = $state<UpdateInfo | null>(null);
   let showRehearsals = $state(false);
   let ai = $state<{ start: number; end: number } | null>(null);
   let undo = $state<{ title: string; body: string; id: string } | null>(null);
@@ -58,6 +61,7 @@
   function closeDialogs() {
     showRehearsals = false;
     showRemote = false;
+    showUpdate = false;
     showHotkeys = false;
     ai = null;
   }
@@ -293,7 +297,13 @@
       closeDialogs();
       showRemote = true;
     });
+    const unUpdate = listen<UpdateInfo>("reko:update-available", (e) => (update = e.payload));
     const unMain = listen<string>("reko:main-action", (e) => {
+      if (e.payload === "check-updates") {
+        closeDialogs();
+        showUpdate = true;
+        return;
+      }
       if (!selected) return;
       if (e.payload === "rehearsals") {
         closeDialogs();
@@ -308,6 +318,7 @@
       unRemote.then((f) => f());
       unTakes.then((f) => f());
       unMain.then((f) => f());
+      unUpdate.then((f) => f());
       unDrop.then((f) => f());
       window.removeEventListener("blur", onBlur);
     };
@@ -326,6 +337,11 @@
       Reko
     </div>
     <div class="win-btns">
+      {#if update}
+        <button class="update-pill" title="Reko {update.version} is available" onclick={() => { closeDialogs(); showUpdate = true; }}>
+          <Icon name="download" size={12} /> Update
+        </button>
+      {/if}
       <button class="btn ghost icon" title="Phone remote" onclick={() => (showRemote = true)}><Icon name="phone" /></button>
       <button class="btn ghost icon" title="Shortcuts" onclick={() => (showHotkeys = true)}><Icon name="keyboard" /></button>
       <span class="sep"></span>
@@ -428,6 +444,9 @@
   {#if ai && selected}
     <AiDialog {body} selStart={ai.start} selEnd={ai.end} onApply={applyAi} onClose={() => (ai = null)} />
   {/if}
+  {#if showUpdate}
+    <UpdateDialog initial={update} onClose={() => (showUpdate = false)} />
+  {/if}
   {#if showRemote}
     <RemoteDialog onClose={() => (showRemote = false)} />
   {/if}
@@ -474,6 +493,23 @@
     display: flex;
     align-items: center;
     gap: 2px;
+  }
+  .update-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    margin-right: 6px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--inverse-bg);
+    color: var(--inverse-ink);
+    font: 500 12px var(--font);
+    cursor: pointer;
+  }
+  .update-pill:hover {
+    opacity: 0.9;
   }
   .sep {
     width: 1px;

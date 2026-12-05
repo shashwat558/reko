@@ -82,20 +82,28 @@
       fail("Camera capture isn't available in this system's web view.");
       return;
     }
+    // Some systems never answer (e.g. missing GStreamer plugins on Linux).
+    const ask = (c: MediaStreamConstraints) =>
+      Promise.race([
+        navigator.mediaDevices.getUserMedia(c),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(Object.assign(new Error("The camera didn't respond."), { name: "TimeoutError" })), 15000),
+        ),
+      ]);
     try {
       try {
-        stream = await navigator.mediaDevices.getUserMedia(constraints(true));
+        stream = await ask(constraints(true));
       } catch (e) {
         // A saved device may be unplugged: fall back to the defaults.
         if ((e as Error).name === "OverconstrainedError" || (e as Error).name === "NotFoundError") {
-          stream = await navigator.mediaDevices.getUserMedia(constraints(false));
+          stream = await ask(constraints(false));
         } else throw e;
       }
     } catch (e) {
       // No microphone (or it's busy)? Record video only rather than nothing.
       try {
         const v = constraints(false);
-        stream = await navigator.mediaDevices.getUserMedia({ video: v.video });
+        stream = await ask({ video: v.video });
         warning = "No microphone available: this recording will have no sound.";
       } catch {
         fail(describe(e as Error));
@@ -120,6 +128,8 @@
         return "Reko isn't allowed to use the camera. Allow it in your system's privacy settings, then try again.";
       case "NotFoundError":
         return "No camera found. Plug one in and try again.";
+      case "TimeoutError":
+        return "The camera didn't respond. On Linux, make sure GStreamer's \"good\" plugins are installed (gstreamer1.0-plugins-good), then try again.";
       case "NotReadableError":
         return "The camera is busy. Close other apps that use it (video calls, OBS), then try again.";
       default:

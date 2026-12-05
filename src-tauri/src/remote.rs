@@ -115,7 +115,7 @@ pub async fn start(app: AppHandle) -> anyhow::Result<Remote> {
 
     // The prompter broadcasts its state and script; forward both to phones.
     let mut listeners = Vec::new();
-    for (event, kind) in [("reko:state", "state"), ("reko:script-info", "script"), ("reko:pos", "pos")] {
+    for (event, kind) in [("reko:state", "state"), ("reko:script-info", "script"), ("reko:pos", "pos"), ("reko:rec-state", "rec")] {
         let sh = shared.clone();
         listeners.push(app.listen_any(event, move |ev| {
             let msg = format!(r#"{{"type":"{kind}","data":{}}}"#, ev.payload());
