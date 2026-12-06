@@ -67,6 +67,7 @@
         ...(withDevices && settings.recMic ? { deviceId: { exact: settings.recMic } } : {}),
         echoCancellation: false,
         autoGainControl: false,
+        sampleRate: { ideal: 48000 },
         noiseSuppression: settings.recNoise,
       },
     };
@@ -150,13 +151,22 @@
 
   // Microphone level for the meter.
   let audioCtx: AudioContext | null = null;
+  // The mic, passed through Web Audio at a known rate (see recordedStream).
+  let routedAudio: MediaStreamTrack | null = null;
   let meterRaf = 0;
   function meter() {
     stopMeter();
     if (!stream?.getAudioTracks().length) return;
     try {
-      audioCtx = new AudioContext();
+      try {
+        audioCtx = new AudioContext({ sampleRate: 48000 });
+      } catch {
+        audioCtx = new AudioContext();
+      }
       const src = audioCtx.createMediaStreamSource(stream);
+      const dest = audioCtx.createMediaStreamDestination();
+      src.connect(dest);
+      routedAudio = dest.stream.getAudioTracks()[0] ?? null;
       const an = audioCtx.createAnalyser();
       an.fftSize = 1024;
       src.connect(an);
@@ -179,6 +189,7 @@
     cancelAnimationFrame(meterRaf);
     audioCtx?.close().catch(() => {});
     audioCtx = null;
+    routedAudio = null;
     level = 0;
   }
 
@@ -186,6 +197,7 @@
 
   const FORMATS: [string, string][] = [
     ["video/mp4;codecs=avc1.640028,mp4a.40.2", "mp4"],
+    ["video/mp4;codecs=avc1.42E028,mp4a.40.2", "mp4"],
     ["video/mp4;codecs=avc1,mp4a", "mp4"],
     ["video/mp4", "mp4"],
     ["video/webm;codecs=vp9,opus", "webm"],
@@ -197,7 +209,16 @@
   const webkitGtk = /Linux/.test(navigator.userAgent) && !/Chrome|Edg\//.test(navigator.userAgent);
   function pickFormat(): [string, string] | null {
     if (typeof MediaRecorder === "undefined") return null;
-    const order = webkitGtk ? [...FORMATS.filter(([, e]) => e === "webm"), ...FORMATS.filter(([, e]) => e !== "webm")] : FORMATS;
+    // On Linux, ask for Constrained Baseline H.264 (avc1.42E028): every
+    // GStreamer encoder makes it, while OpenH264 (what many distros have
+    // instead of x264) can't make High profile and would record nothing.
+    const order = webkitGtk
+      ? [
+          ...FORMATS.filter(([, e]) => e === "webm"),
+          ...FORMATS.filter(([m]) => m.includes("42E028")),
+          ...FORMATS.filter(([m, e]) => e !== "webm" && !m.includes("42E028")),
+        ]
+      : FORMATS;
     return order.find(([m]) => MediaRecorder.isTypeSupported(m)) ?? null;
   }
 
@@ -246,6 +267,16 @@
     emit("reko:rec-state", { state: "idle" });
   }
 
+  // WebKitGTK reads the audio format for the file from the mic track. With
+  // PulseAudio/PipeWire mics it often reports a sample rate of 0, the encoder
+  // can't be set up, and the whole take comes out empty. Web Audio's copy of
+  // the mic always has a real rate, so record that instead when needed.
+  function recordedStream(s: MediaStream): MediaStream {
+    const mic = s.getAudioTracks()[0];
+    if (!mic || mic.getSettings().sampleRate || !routedAudio || routedAudio.readyState !== "live") return s;
+    return new MediaStream([...s.getVideoTracks(), routedAudio]);
+  }
+
   async function startRecording() {
     const fmt = pickFormat();
     if (!stream || !fmt) return;
@@ -263,13 +294,13 @@
     queue = Promise.resolve();
     const h = settings.recQuality === "720" ? 720 : 1080;
     try {
-      recorder = new MediaRecorder(stream, {
+      recorder = new MediaRecorder(recordedStream(stream), {
         mimeType: mime,
         videoBitsPerSecond: h === 720 ? 5_000_000 : 8_000_000,
         audioBitsPerSecond: 160_000,
       });
     } catch {
-      recorder = new MediaRecorder(stream);
+      recorder = new MediaRecorder(recordedStream(stream));
     }
     const id = recId;
     recorder.ondataavailable = (e) => {
@@ -296,6 +327,15 @@
     phase = "recording";
     emit("reko:rec-state", { state: "recording", startedAt });
     tick = setInterval(() => (elapsed = Math.floor((Date.now() - startedAt) / 1000)), 250);
+    // The encoder hands over a chunk every second. If nothing has come after a
+    // few, it isn't working; say so now rather than after a whole take.
+    const watched = recorder;
+    setTimeout(() => {
+      if (recorder === watched && phase === "recording" && written === 0 && !writeFailed) {
+        writeFailed = "The video encoder isn't producing anything, so nothing is being recorded. See Troubleshooting in Reko's README.";
+        stopRecording();
+      }
+    }, 5000);
   }
 
   // WebKitGTK writes the audio of the final MP4 fragment (about a second)

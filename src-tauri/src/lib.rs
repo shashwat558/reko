@@ -568,8 +568,27 @@ pub fn voice_test(args: &[String]) -> anyhow::Result<()> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// The web engine records camera video through GStreamer, which prefers the
+/// GPU's VA-API H.264 encoder. On Intel graphics (iHD driver) that encoder
+/// produces nothing at most sizes, 720p webcams included, so recordings come
+/// out empty. Rank it below the software encoders (x264, OpenH264). This has
+/// to happen before the web engine starts its first process, which inherits
+/// the environment.
+#[cfg(target_os = "linux")]
+fn avoid_broken_encoders() {
+    const DEMOTE: &str = "vaapih264enc:0";
+    let ranks = match std::env::var("GST_PLUGIN_FEATURE_RANK") {
+        Ok(v) if v.contains("vaapih264enc") => return, // the user decided
+        Ok(v) if !v.trim().is_empty() => format!("{v},{DEMOTE}"),
+        _ => DEMOTE.to_string(),
+    };
+    std::env::set_var("GST_PLUGIN_FEATURE_RANK", ranks);
+}
+
 pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    #[cfg(target_os = "linux")]
+    avoid_broken_encoders();
     let store = Store::open().expect("opening the Reko library");
 
     tauri::Builder::default()
