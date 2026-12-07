@@ -68,3 +68,32 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  # Copies of the installers under names without the version, so links like
+  # https://github.com/shashwat558/reko/releases/latest/download/Reko_Linux_amd64.deb
+  # always fetch the newest release. The versioned files stay for the updater.
+  stable-names:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload version-free copies
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          v="$(jq -r .version src-tauri/tauri.conf.json)"
+          tag="v$v"
+          mkdir dl && cd dl
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+            -p "Reko_${v}_aarch64.dmg" -p "Reko_${v}_x64.dmg" \
+            -p "Reko_${v}_x64-setup.exe" -p "Reko_${v}_x64_en-US.msi" \
+            -p "Reko_${v}_amd64.deb" -p "Reko-${v}-1.x86_64.rpm" -p "Reko_${v}_amd64.AppImage"
+          mv "Reko_${v}_aarch64.dmg"     Reko_macOS_AppleSilicon.dmg
+          mv "Reko_${v}_x64.dmg"         Reko_macOS_Intel.dmg
+          mv "Reko_${v}_x64-setup.exe"   Reko_Windows_Setup.exe
+          mv "Reko_${v}_x64_en-US.msi"   Reko_Windows.msi
+          mv "Reko_${v}_amd64.deb"       Reko_Linux_amd64.deb
+          mv "Reko-${v}-1.x86_64.rpm"    Reko_Linux_x86_64.rpm
+          mv "Reko_${v}_amd64.AppImage"  Reko_Linux_x86_64.AppImage
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber ./*

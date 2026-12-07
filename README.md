@@ -88,15 +88,16 @@ The things that make a teleprompter pleasant to use, like scrolling that follows
 
 ## Install
 
-Release builds are set up and the first release is on its way; until it's out, [build from source](#building-from-source) (a few minutes). Each release will have:
+Download for your system (or see [all releases](https://github.com/shashwat558/reko/releases)):
 
-| System | File | Updates itself |
+| System | Download (always the latest version) | Updates itself |
 |---|---|---|
-| Ubuntu, Debian, Mint, Pop!_OS | `.deb` | No: install the new `.deb` |
-| Fedora, openSUSE | `.rpm` | No: install the new `.rpm` |
-| Any Linux | `.AppImage` (make it executable, then run it) | Yes, but [can't record yet](#platform-support) |
-| macOS 11+ (Apple Silicon or Intel) | `.dmg` | Yes |
-| Windows 10/11 | `.exe` or `.msi` | Yes |
+| macOS 11+, Apple Silicon | [Reko_macOS_AppleSilicon.dmg](https://github.com/shashwat558/reko/releases/latest/download/Reko_macOS_AppleSilicon.dmg) | Yes |
+| macOS 11+, Intel | [Reko_macOS_Intel.dmg](https://github.com/shashwat558/reko/releases/latest/download/Reko_macOS_Intel.dmg) | Yes |
+| Windows 10/11 | [Reko_Windows_Setup.exe](https://github.com/shashwat558/reko/releases/latest/download/Reko_Windows_Setup.exe) or [.msi](https://github.com/shashwat558/reko/releases/latest/download/Reko_Windows.msi) | Yes |
+| Ubuntu, Debian, Mint, Pop!_OS | [Reko_Linux_amd64.deb](https://github.com/shashwat558/reko/releases/latest/download/Reko_Linux_amd64.deb) | No: install the new `.deb` |
+| Fedora, openSUSE | [Reko_Linux_x86_64.rpm](https://github.com/shashwat558/reko/releases/latest/download/Reko_Linux_x86_64.rpm) | No: install the new `.rpm` |
+| Any Linux | [Reko_Linux_x86_64.AppImage](https://github.com/shashwat558/reko/releases/latest/download/Reko_Linux_x86_64.AppImage) (make it executable, then run it) | Yes, but [can't record yet](#platform-support) |
 
 Reko checks GitHub for a new version a little after it starts and twice a day (turn this off under Tray → Check for updates). Updates are signed, and Reko checks the signature before installing anything.
 
