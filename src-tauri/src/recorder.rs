@@ -129,6 +129,12 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
         win.set_focus()?;
         return Ok(());
     }
+    // The hum filter's microphone must exist before the page first lists
+    // devices, or WebKit won't be able to open it (see cleanmic.rs).
+    #[cfg(target_os = "linux")]
+    if let Err(e) = crate::cleanmic::start() {
+        log::info!("hum filter unavailable: {e:#}");
+    }
     let win = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#/recorder".into()))
         .title("Reko Recorder")
         .inner_size(760.0, 600.0)
@@ -140,12 +146,17 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
     allow_capture(&win);
     let handle = app.clone();
     win.on_window_event(move |e| {
-        if let WindowEvent::CloseRequested { api, .. } = e {
-            // Let the page stop and save before the window goes away.
-            if handle.state::<AppState>().recordings.active() {
-                api.prevent_close();
-                let _ = handle.emit_to(LABEL, "reko:rec-close", ());
+        match e {
+            WindowEvent::CloseRequested { api, .. } => {
+                // Let the page stop and save before the window goes away.
+                if handle.state::<AppState>().recordings.active() {
+                    api.prevent_close();
+                    let _ = handle.emit_to(LABEL, "reko:rec-close", ());
+                }
             }
+            #[cfg(target_os = "linux")]
+            WindowEvent::Destroyed => crate::cleanmic::stop(),
+            _ => {}
         }
     });
     Ok(())

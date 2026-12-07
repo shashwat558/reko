@@ -48,7 +48,7 @@
     try {
       const all = await navigator.mediaDevices.enumerateDevices();
       cameras = all.filter((d) => d.kind === "videoinput");
-      mics = all.filter((d) => d.kind === "audioinput");
+      mics = all.filter((d) => d.kind === "audioinput" && !d.label.startsWith("Reko microphone"));
     } catch {
       /* listing is best-effort */
     }
@@ -64,7 +64,11 @@
         frameRate: { ideal: 30 },
       },
       audio: {
-        ...(withDevices && settings.recMic ? { deviceId: { exact: settings.recMic } } : {}),
+        ...(withDevices && settings.recMic
+          ? { deviceId: { exact: settings.recMic } }
+          : withDevices && cleanMicId
+            ? { deviceId: { exact: cleanMicId } }
+            : {}),
         echoCancellation: false,
         autoGainControl: false,
         sampleRate: { ideal: 48000 },
@@ -111,6 +115,24 @@
         return;
       }
     }
+    if (webkitGtk && (await useCleanMic())) {
+      const using = stream?.getAudioTracks()[0]?.getSettings().deviceId;
+      if (using !== cleanMicId) {
+        // Reopen camera and the hum-free mic in one request: WebKitGTK only
+        // records video properly from a stream it captured in one go.
+        stopStream();
+        try {
+          stream = await ask(constraints(true));
+        } catch {
+          cleanMicId = "";
+          stream = await ask(constraints(true)).catch(() => null);
+          if (!stream) {
+            fail("Couldn't open the camera again.");
+            return;
+          }
+        }
+      }
+    }
     if (videoEl) {
       videoEl.srcObject = stream;
       videoEl.play().catch(() => {});
@@ -121,6 +143,24 @@
     meter();
     await listDevices();
     phase = last ? "done" : "ready";
+  }
+
+  // Linux: PipeWire offers a hum-free copy of the mic (see cleanmic.rs), and
+  // the recorder opens that one. Skipped when the user picked a specific mic
+  // or turned the filter off. Device labels are only listed once the page has
+  // camera/mic access, so this runs after the first open.
+  let cleanMicId = "";
+  async function useCleanMic(): Promise<boolean> {
+    if (!settings.recClean || settings.recMic || !stream?.getAudioTracks().length) {
+      cleanMicId = "";
+      api.cleanMicStop().catch(() => {});
+      return false;
+    }
+    const label = await api.cleanMicStart().catch(() => null);
+    if (!label) return false;
+    const all = await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[]);
+    cleanMicId = all.find((d) => d.kind === "audioinput" && d.label.includes(label))?.deviceId ?? "";
+    return !!cleanMicId;
   }
 
   function describe(e: Error): string {
@@ -165,7 +205,8 @@
       }
       const src = audioCtx.createMediaStreamSource(stream);
       const dest = audioCtx.createMediaStreamDestination();
-      const out = settings.recClean ? cleanup(audioCtx, src) : src;
+      // (On Linux the mic is already filtered by PipeWire.)
+      const out = settings.recClean && !webkitGtk ? cleanup(audioCtx, src) : src;
       out.connect(dest);
       routedAudio = dest.stream.getAudioTracks()[0] ?? null;
       const an = audioCtx.createAnalyser();
@@ -293,9 +334,14 @@
   // can't be set up, and the whole take comes out empty. Web Audio's copy of
   // the mic always has a real rate, so record that instead when needed.
   function recordedStream(s: MediaStream): MediaStream {
+    // WebKitGTK loses the video when a recording mixes camera video with a
+    // Web Audio track, so on Linux record the captured stream as it is (the hum
+    // filter runs in PipeWire there).
+    if (webkitGtk) return s;
     const mic = s.getAudioTracks()[0];
     if (!mic || !routedAudio || routedAudio.readyState !== "live") return s;
-    // The Web Audio copy also carries the hum filter, when it's on.
+    // The Web Audio copy carries the hum filter, and always has a real sample
+    // rate (some mics report none, and the recorder then can't set up audio).
     if (mic.getSettings().sampleRate && !settings.recClean) return s;
     return new MediaStream([...s.getVideoTracks(), routedAudio]);
   }

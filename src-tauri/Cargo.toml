@@ -57,3 +57,4 @@ strip = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "=3.1.0", features = ["v2_40"] }
+libc = "0.2"

@@ -1,4 +1,6 @@
 mod ai;
+#[cfg(target_os = "linux")]
+mod cleanmic;
 mod follow;
 mod gamepad;
 mod hotkeys;
@@ -431,6 +433,28 @@ fn rec_discard(state: tauri::State<AppState>, id: String) {
     state.recordings.discard(&id);
 }
 
+/// Linux: start the hum-free virtual microphone and return its device label.
+/// None elsewhere (the recorder filters in Web Audio there) or if PipeWire
+/// can't run it.
+#[tauri::command]
+async fn clean_mic_start() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        match tauri::async_runtime::spawn_blocking(cleanmic::start).await {
+            Ok(Ok(label)) => return Some(label.to_string()),
+            Ok(Err(e)) => log::info!("hum filter unavailable: {e:#}"),
+            Err(e) => log::warn!("hum filter: {e}"),
+        }
+    }
+    None
+}
+
+#[tauri::command]
+fn clean_mic_stop() {
+    #[cfg(target_os = "linux")]
+    cleanmic::stop();
+}
+
 #[tauri::command]
 fn rec_folder() -> String {
     recorder::folder().to_string_lossy().into_owned()
@@ -641,6 +665,8 @@ pub fn run() {
             rec_chunk,
             rec_end,
             rec_discard,
+            clean_mic_start,
+            clean_mic_stop,
             rec_folder,
             open_path,
             reveal_path,
@@ -693,6 +719,12 @@ pub fn run() {
             ai_run,
             ai_cancel,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Reko");
+        .build(tauri::generate_context!())
+        .expect("error while running Reko")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "linux")]
+                cleanmic::stop();
+            }
+        });
 }
