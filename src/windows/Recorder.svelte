@@ -165,11 +165,12 @@
       }
       const src = audioCtx.createMediaStreamSource(stream);
       const dest = audioCtx.createMediaStreamDestination();
-      src.connect(dest);
+      const out = settings.recClean ? cleanup(audioCtx, src) : src;
+      out.connect(dest);
       routedAudio = dest.stream.getAudioTracks()[0] ?? null;
       const an = audioCtx.createAnalyser();
       an.fftSize = 1024;
-      src.connect(an);
+      out.connect(an);
       const buf = new Float32Array(an.fftSize);
       const loop = () => {
         an.getFloatTimeDomainData(buf);
@@ -185,6 +186,26 @@
       /* no meter, recording still works */
     }
   }
+  // Mains hum (50 Hz in most of the world, 60 Hz in the Americas) and its
+  // harmonics leak into laptop mics, especially on the charger, along with
+  // desk and fan rumble. A steep low cut under the voice range plus narrow
+  // notches at the hum frequencies removes them without touching speech.
+  function cleanup(ctx: AudioContext, input: AudioNode): AudioNode {
+    let node = input;
+    const add = (type: BiquadFilterType, frequency: number, Q: number) => {
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = frequency;
+      f.Q.value = Q;
+      node.connect(f);
+      node = f;
+    };
+    add("highpass", 75, 0.54); // two stages: a 24 dB/octave Butterworth-style cut
+    add("highpass", 75, 1.31);
+    for (const hz of [50, 60, 100, 120, 150, 180]) add("notch", hz, hz < 70 ? 8 : 25);
+    return node;
+  }
+
   function stopMeter() {
     cancelAnimationFrame(meterRaf);
     audioCtx?.close().catch(() => {});
@@ -273,7 +294,9 @@
   // the mic always has a real rate, so record that instead when needed.
   function recordedStream(s: MediaStream): MediaStream {
     const mic = s.getAudioTracks()[0];
-    if (!mic || mic.getSettings().sampleRate || !routedAudio || routedAudio.readyState !== "live") return s;
+    if (!mic || !routedAudio || routedAudio.readyState !== "live") return s;
+    // The Web Audio copy also carries the hum filter, when it's on.
+    if (mic.getSettings().sampleRate && !settings.recClean) return s;
     return new MediaStream([...s.getVideoTracks(), routedAudio]);
   }
 
@@ -423,6 +446,10 @@
   function setQuality(q: "720" | "1080") {
     if (settings.recQuality === q) return;
     update({ recQuality: q });
+    startStream();
+  }
+  function toggleClean() {
+    update({ recClean: !settings.recClean });
     startStream();
   }
   function toggleNoise() {
@@ -581,6 +608,10 @@
         <button class="orow" onclick={() => update({ recGrid: !settings.recGrid })}>
           <span><strong>Framing grid</strong><small>Rule-of-thirds lines on the preview</small></span>
           <span class="switch" class:on={settings.recGrid}></span>
+        </button>
+        <button class="orow" disabled={phase === "recording"} onclick={toggleClean}>
+          <span><strong>Remove hum and rumble</strong><small>Electrical hum and low noise, often from a charger</small></span>
+          <span class="switch" class:on={settings.recClean}></span>
         </button>
         <button class="orow" disabled={phase === "recording"} onclick={toggleNoise}>
           <span><strong>Reduce background noise</strong><small>Can make voices sound processed</small></span>

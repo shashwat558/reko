@@ -42,6 +42,7 @@ export interface PrompterSettings {
   recGrid: boolean;
   recStartPrompter: boolean;
   recNoise: boolean;
+  recClean: boolean;
 }
 
 export const DEFAULTS: PrompterSettings = {
@@ -80,6 +81,7 @@ export const DEFAULTS: PrompterSettings = {
   recGrid: false,
   recStartPrompter: true,
   recNoise: false,
+  recClean: true,
 };
 
 export const FONTS: Record<PrompterSettings["font"], { label: string; stack: string }> = {
