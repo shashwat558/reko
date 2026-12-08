@@ -115,3 +115,59 @@ export function formatDuration(seconds: number): string {
   if (h) return `${h}:${String(m % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   return `${m}:${String(s % 60).padStart(2, "0")}`;
 }
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * The editor's highlighting, as HTML. Follows `parse`: what you'll say stays
+ * bright, headings, notes, pauses and markers are dimmed. Only colour and
+ * shadows change, never the size of a character, so it lines up exactly with
+ * the text area drawn on top of it.
+ */
+export function highlight(body: string): string {
+  let bold = false;
+  const out: string[] = [];
+  for (const line of body.split("\n")) {
+    const t = line.trim();
+    if (!t) {
+      bold = false;
+      out.push(esc(line));
+    } else if (/^#{1,6}\s+/.test(t)) {
+      bold = false;
+      const m = /^(\s*#{1,6}\s+)(.*)$/.exec(line)!;
+      out.push(`<span class="h-mark">${esc(m[1])}</span><span class="h-head">${esc(m[2])}</span>`);
+    } else if (/^(-{3,}|\*{3,}|_{3,})$/.test(t)) {
+      bold = false;
+      out.push(`<span class="h-mark">${esc(line)}</span>`);
+    } else if (PAUSE.test(t)) {
+      bold = false;
+      const m = /^(\s*)(.*?)(\s*)$/.exec(line)!;
+      out.push(`${m[1]}<span class="h-pause">${esc(m[2])}</span>${m[3]}`);
+    } else {
+      let html = "";
+      let i = 0;
+      let buf = "";
+      const text = () => {
+        if (buf) html += bold ? `<span class="h-bold">${esc(buf)}</span>` : esc(buf);
+        buf = "";
+      };
+      while (i < line.length) {
+        if (line.startsWith("**", i)) {
+          text();
+          html += `<span class="h-mark">**</span>`;
+          bold = !bold;
+          i += 2;
+        } else if (line[i] === "[" && line.indexOf("]", i + 1) !== -1) {
+          text();
+          const end = line.indexOf("]", i + 1);
+          html += `<span class="h-note">${esc(line.slice(i, end + 1))}</span>`;
+          i = end + 1;
+        } else buf += line[i++];
+      }
+      text();
+      out.push(html);
+    }
+  }
+  // A trailing newline needs something after it to take up its line.
+  return out.join("\n") + "​";
+}

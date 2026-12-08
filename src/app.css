@@ -208,12 +208,22 @@ textarea {
   background: var(--panel);
   color: var(--ink);
 }
-.select :global(svg),
 .select svg {
   position: absolute;
   right: 6px;
   pointer-events: none;
   color: var(--ink-3);
+}
+
+/* In a settings row the dropdown gets a field box, so it reads as a control */
+.field .select select {
+  margin-left: 0;
+  padding-left: 9px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.field .select select:hover {
+  background: color-mix(in srgb, var(--field), var(--ink) 5%);
 }
 
 .switch {
@@ -306,8 +316,7 @@ textarea {
 button.row:hover {
   background: var(--hover);
 }
-.row > svg,
-.row > :global(svg) {
+.row > svg {
   flex: none;
   color: var(--ink-2);
 }

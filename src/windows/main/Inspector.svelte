@@ -275,7 +275,7 @@
     flex: none;
   }
   .field .select {
-    flex: 0 1 160px;
+    flex: 0 1 150px;
   }
   .segmented button {
     padding: 0 8px;
@@ -353,11 +353,11 @@
     margin-top: 6px;
   }
   .note {
-    margin: 8px 0 0;
+    margin: 8px 0 6px;
     font-size: 11.5px;
     color: var(--ink-3);
   }
   .reset {
-    margin-top: 10px;
+    margin: 10px 0 0 -10px;
   }
 </style>

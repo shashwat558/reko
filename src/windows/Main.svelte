@@ -4,7 +4,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
   import { api, type ScriptMeta, type UpdateInfo } from "../lib/api";
-  import { spokenWordCount, formatDuration } from "../lib/script";
+  import { spokenWordCount, formatDuration, highlight } from "../lib/script";
   import { settings, loadSettings } from "../lib/settings.svelte";
   import Icon from "../lib/Icon.svelte";
   import Inspector from "./main/Inspector.svelte";
@@ -37,6 +37,8 @@
   let toast = $state("");
   let titleInput: HTMLInputElement | undefined = $state();
   let editor: HTMLTextAreaElement | undefined = $state();
+  let backdrop: HTMLDivElement | undefined = $state();
+  const marked = $derived(highlight(body));
 
   const filtered = $derived(
     query.trim()
@@ -241,6 +243,49 @@
     await api.recOpen();
   }
 
+  /** Keep the highlighting under the text as it scrolls. */
+  function syncScroll() {
+    if (backdrop && editor) backdrop.scrollTop = editor.scrollTop;
+  }
+
+  /** The markup buttons under the editor. Typed in as if by hand, so Ctrl+Z undoes them. */
+  function insert(kind: "heading" | "bold" | "note" | "pause" | "divider") {
+    if (!editor) return;
+    editor.focus();
+    const { selectionStart: a, selectionEnd: b, value } = editor;
+    const sel = value.slice(a, b);
+    const lineStart = value.lastIndexOf("\n", a - 1) + 1;
+    let text: string;
+    let select: [number, number] | null = null;
+    // Pauses and dividers go on a line of their own, after the line you're on.
+    const ownLine = (t: string) => {
+      const end = value.indexOf("\n", b) === -1 ? value.length : value.indexOf("\n", b);
+      if (!value.slice(lineStart, end).trim()) {
+        editor!.setSelectionRange(lineStart, end);
+        return t;
+      }
+      editor!.setSelectionRange(end, end);
+      return "\n" + t;
+    };
+    const line = value.slice(lineStart).split("\n")[0].trim();
+    if (kind === "heading") {
+      if (/^#{1,6}\s/.test(line)) return;
+      if (/^(\[\s*pause\s*\]|-{3,}|\*{3,}|_{3,})$/i.test(line)) text = ownLine("# ");
+      else {
+        editor.setSelectionRange(lineStart, lineStart);
+        text = "# ";
+      }
+    } else if (kind === "bold") {
+      text = `**${sel || "stressed words"}**`;
+      if (!sel) select = [a + 2, a + 2 + "stressed words".length];
+    } else if (kind === "note") {
+      text = `[${sel || "note to self"}]`;
+      if (!sel) select = [a + 1, a + 1 + "note to self".length];
+    } else text = ownLine(kind === "pause" ? "[pause]" : "---");
+    document.execCommand("insertText", false, text);
+    if (select) editor.setSelectionRange(...select);
+  }
+
   function onKey(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key === "Enter") {
@@ -386,8 +431,8 @@
           </span>
           <span class="grow"></span>
           <button class="btn ghost" title="Rewrite with Claude (Ctrl+K)" onclick={openAi}><Icon name="pen" size={14} /> Rewrite</button>
-          <button class="btn ghost" title="Rehearsal stats" onclick={() => (showRehearsals = true)}>
-            <Icon name="chart" size={14} />{takeCount ? ` ${takeCount}` : ""}
+          <button class="btn ghost" title="Rehearsals: how each read-through went" onclick={() => (showRehearsals = true)}>
+            <Icon name="chart" size={14} />{takeCount ? `${takeCount} take${takeCount === 1 ? "" : "s"}` : ""}
           </button>
           <button class="btn ghost icon" title="Export" onclick={exportFile}><Icon name="download" size={15} /></button>
           <button class="btn ghost" class:danger={confirmDelete} onclick={remove}>
@@ -404,24 +449,41 @@
               placeholder="Untitled script"
               spellcheck="false"
             />
-            <textarea
-              bind:this={editor}
-              bind:value={body}
-              oninput={edited}
-              placeholder="Write or paste your script…"
-              spellcheck="true"
-            ></textarea>
+            <div class="ed">
+              <div class="hl" bind:this={backdrop} aria-hidden="true">{@html marked}</div>
+              <textarea
+                bind:this={editor}
+                bind:value={body}
+                oninput={edited}
+                onscroll={syncScroll}
+                placeholder="Write or paste your script…"
+                spellcheck="true"
+              ></textarea>
+            </div>
           </div>
         </div>
         <div class="hints">
-          <code># Section</code><code>**bold**</code><code>[note]</code><code>[pause]</code><code>---</code>
+          <button title="Section heading: shown small, not read out" onclick={() => insert("heading")}># Section</button>
+          <button title="Stress: shown bold" onclick={() => insert("bold")}>**bold**</button>
+          <button title="Note to self: shown dimmed, never read out" onclick={() => insert("note")}>[note]</button>
+          <button title="Pause: constant scrolling stops here" onclick={() => insert("pause")}>[pause]</button>
+          <button title="Divider" onclick={() => insert("divider")}>---</button>
           <span class="grow"></span>
-          <span class="subtle">Ctrl+Enter to start</span>
+          <span class="subtle"><span class="kbd">Ctrl</span> <span class="kbd">Enter</span> to start · <span class="kbd">Ctrl</span> <span class="kbd">R</span> to record</span>
         </div>
       {:else}
         <div class="blank">
-          <p>No script selected</p>
-          <button class="btn" onclick={() => newScript()}><Icon name="plus" size={14} /> New script</button>
+          {#if scripts.length}
+            <p>Pick a script on the left, or start a new one.</p>
+            <button class="btn" onclick={() => newScript()}><Icon name="plus" size={14} /> New script</button>
+          {:else}
+            <h2>Write your first script</h2>
+            <p>Type it here, or bring one in from a .txt, .md, .docx, .odt or .pdf file. You can also drop files onto this window.</p>
+            <div class="blank-btns">
+              <button class="btn primary lg" onclick={() => newScript()}><Icon name="plus" size={14} /> New script</button>
+              <button class="btn lg" onclick={importFile}><Icon name="upload" size={14} /> Import a file</button>
+            </div>
+          {/if}
         </div>
       {/if}
     </main>
@@ -667,19 +729,69 @@
   textarea::placeholder {
     color: var(--ink-3);
   }
-  textarea {
+  /* The text area is transparent and sits exactly over its highlighted copy:
+     same font, size, wrapping, padding and (always shown) scrollbar. */
+  .ed {
     flex: 1;
     min-height: 0;
-    padding-bottom: 32px !important;
+    display: grid;
+  }
+  .ed > * {
+    grid-area: 1 / 1;
+    min-height: 0;
+    margin: 0;
+    padding: 0 0 32px;
     border: 0;
+    font: 15.5px/1.75 var(--font);
+    font-feature-settings: "cv11", "ss03";
+    letter-spacing: normal;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: normal;
+    tab-size: 4;
+    overflow-y: scroll;
+  }
+  .hl {
+    color: var(--ink);
+    pointer-events: none;
+  }
+  .hl::-webkit-scrollbar-thumb {
+    background: transparent;
+  }
+  .hl :global(.h-mark) {
+    color: var(--ink-3);
+  }
+  .hl :global(.h-head) {
+    color: var(--ink-2);
+  }
+  .hl :global(.h-note) {
+    color: var(--ink-3);
+  }
+  .hl :global(.h-bold) {
+    /* bold without changing letter widths */
+    text-shadow: 0.35px 0 0 currentColor, -0.35px 0 0 currentColor;
+  }
+  .hl :global(.h-pause) {
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 12%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 12%, transparent);
+    border-radius: 2px;
+  }
+  textarea {
     background: none;
+    color: transparent;
+    caret-color: var(--ink);
     resize: none;
-    padding: 0;
-    font-size: 15.5px;
-    line-height: 1.75;
     user-select: text;
     -webkit-user-select: text;
     cursor: text;
+  }
+  textarea:focus-visible {
+    outline: none;
+  }
+  textarea::selection {
+    color: transparent;
+    background: color-mix(in srgb, var(--focus) 35%, transparent);
   }
   .hints {
     white-space: nowrap;
@@ -692,13 +804,23 @@
     font-size: 11.5px;
     flex: none;
   }
-  .hints code {
+  .hints button {
     flex: none;
     font-family: ui-monospace, "Ubuntu Mono", monospace;
     padding: 1px 6px;
     border-radius: 4px;
     background: var(--active);
     color: var(--ink-2);
+    transition: background 0.12s var(--ease), color 0.12s var(--ease);
+  }
+  .hints button:hover {
+    background: color-mix(in srgb, var(--active), var(--ink) 8%);
+    color: var(--ink);
+  }
+  .hints .kbd {
+    height: 16px;
+    min-width: 16px;
+    font-size: 10.5px;
   }
   .blank {
     flex: 1;
@@ -706,7 +828,27 @@
     place-content: center;
     justify-items: center;
     gap: 10px;
+    padding: 0 40px;
+    text-align: center;
     color: var(--ink-3);
+  }
+  .blank h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 650;
+    color: var(--ink);
+  }
+  .blank p {
+    margin: 0;
+    max-width: 360px;
+  }
+  .blank .btn:not(.primary) {
+    color: var(--ink);
+  }
+  .blank-btns {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
   }
 
   .toast {

@@ -191,7 +191,7 @@
     flex: none;
   }
   .field .select {
-    flex: 0 1 170px;
+    flex: 0 1 150px;
   }
   .wide {
     width: 100%;
